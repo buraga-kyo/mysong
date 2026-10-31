@@ -466,3 +466,47 @@ printf '{"verbo":"estado"}\n' | nc -U -q 1 "$XDG_RUNTIME_DIR/mysong.sock"
 echo '{"verbo":"estado"}' | socat - UNIX:"$XDG_RUNTIME_DIR/mysong.sock"
 ```
 
+
+
+## Tocar a seguir — acréscimo compativel á versão 2
+
+Estes quatro verbos administram pedidos de prioridade. `proxima` consome o
+primeiro pedido antes de continuar o percurso do álbum, inclusive quando vem
+do MPRIS. Campos antigos e o enquadramento de uma mensagem por linha permanecem.
+Os exemplos desta secção seguem o contracto exercitado pela bateria sem socket.
+
+| Verbo | Argumentos | Resultado |
+| --- | --- | --- |
+| `tocar_a_seguir` | `caminho`: texto não vazio | Acerto se entrou; `recusado` se a faixa já era pendente |
+| `fila_prioritaria` | Nenhum | `caminhos`, `revisao` e `tocando_prioridade` |
+| `retirar_da_prioridade` | `indice`: inteiro desde zero; `revisao`: inteiro do retracto consultado | Retira só se a revisão ainda é vigente |
+| `limpar_prioridades` | `revisao`: inteiro do retracto consultado | Limpa pendentes; não interrompe a prioridade que já toca |
+
+```json
+{"verbo":"tocar_a_seguir","caminho":"/acervo/Artista/Album/03 - Canção.flac"}
+{"verbo":"fila_prioritaria"}
+```
+
+Uma consulta pode responder:
+
+```json
+{"ok":true,"revisao":1,"tocando_prioridade":false,"caminhos":["/acervo/Artista/Album/03 - Canção.flac"]}
+```
+
+Para retirar esse pedido, devolva o indice da consulta e a MESMA revisão:
+
+```json
+{"verbo":"retirar_da_prioridade","indice":0,"revisao":1}
+```
+
+Se o tocador consumiu a primeira prioridade ou outro cliente editou a lista,
+a revisão mudou. Nesse caso a operação devolve `recusado`; consulte novamente
+antes de escolher outro pedido. Revisão ausente, fraccionaria, negativa ou maior
+que `9007199254740991` é argumento invalido. Indice precisa ser inteiro não
+negativo menor que `1000000000`. Indice fora da lista vigente é recusado.
+
+O `estado` tambem informa `prioridades_pendentes` e `tocando_prioridade`. Os
+caminhos de `fila_prioritaria` são só os pendentes; a faixa já em curso continua
+no retracto de `estado`. Pedir prioridade não toca o motor. Caminho ausente da
+lista é juntado ao fim; sua existencia em disco será aferida ao tentar tocar,
+como nas demais operações da fila. A lista não persiste ao fechar o programma.

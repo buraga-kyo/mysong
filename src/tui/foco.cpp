@@ -27,7 +27,7 @@ namespace {
 // que desempata dous candidatos á mesma distancia: sem ordem declarada, o
 // desempate ficaria por conta de como o compilador arrumou o laço.
 constexpr Focavel kTodas[] = {
-    Focavel::Pauta,       Focavel::AbaMySong, Focavel::AbaPlaylists,
+    Focavel::Pauta, Focavel::AbaMySong, Focavel::AbaFavoritas, Focavel::AbaPlaylists,
     Focavel::AbaDownload, Focavel::Tocar,     Focavel::Anterior,
     Focavel::Seguinte,    Focavel::Volume,    Focavel::Embaralhar,
     Focavel::Repetir,     Focavel::Anima,     Focavel::Ajuda,
@@ -66,6 +66,7 @@ ftxui::Box caixa_da_peca(const CaixasDaTela& caixas, Focavel qual) noexcept {
   switch (qual) {
     case Focavel::Pauta: return caixas.pauta;
     case Focavel::AbaMySong: return alto.aba_mysong;
+    case Focavel::AbaFavoritas: return alto.aba_favoritas;
     case Focavel::AbaPlaylists: return alto.aba_playlists;
     case Focavel::AbaDownload: return alto.aba_download;
     case Focavel::Tocar: return alto.botao_tocar;
@@ -129,8 +130,9 @@ Focavel salto(const CaixasDaTela& caixas, Focavel corrente,
 Alvo alvo_do_foco(Focavel qual) noexcept {
   switch (qual) {
     case Focavel::AbaMySong: return {Peca::Aba, 0, 0.0};
-    case Focavel::AbaPlaylists: return {Peca::Aba, 1, 0.0};
-    case Focavel::AbaDownload: return {Peca::Aba, 2, 0.0};
+    case Focavel::AbaFavoritas: return {Peca::Aba, 1, 0.0};
+    case Focavel::AbaPlaylists: return {Peca::Aba, 2, 0.0};
+    case Focavel::AbaDownload: return {Peca::Aba, 3, 0.0};
     case Focavel::Tocar: return {Peca::Pausa, 0, 0.0};
     case Focavel::Anterior: return {Peca::Anterior, 0, 0.0};
     case Focavel::Seguinte: return {Peca::Proxima, 0, 0.0};

@@ -18,6 +18,8 @@
 //                   descriptor; logo o dublê a exercita inteira.
 // ══════════════════════════════════════════════════════════════════════════
 #include "api/protocolo.hpp"
+#include <cmath>
+#include "aplicacao/acoes_de_reproducao.hpp"
 
 #include <utility>
 #include <vector>
@@ -96,6 +98,8 @@ std::string retracto(Tocador& tocador) {
   // escripto contra a versão 1 segue a ler o que já lia.
   obra.par("embaralhado", booleano(agora.embaralhado));
   obra.par("repetir", texto(nucleo::nome_da_repeticao(agora.repeticao)));
+  obra.par("prioridades_pendentes", inteiro(static_cast<long long>(agora.prioridades_pendentes)));
+  obra.par("tocando_prioridade", booleano(agora.tocando_prioridade));
   return obra.fecha();
 }
 // AS FAIXAS DA FILA, pela copia trancada do tocador. A issue #50 aposentou o
@@ -148,6 +152,9 @@ std::string responde(Tocador& tocador, std::string_view linha) {
 
 std::string responde(Tocador& tocador, const Arredores& arredores,
                      std::string_view linha) {
+  aplicacao::AcoesDeReproducao acoes_locais(tocador);
+  auto& acoes = arredores.acoes ? *arredores.acoes : acoes_locais;
+
   // Linha em branco não é pergunta e não é erro: nada se responde a ella. É o
   // UNICO caminho d'esta obra que devolve cadeia vazia, e é por isso que o
   // cliente que abra e feche sem falar não recebe erro algum.
@@ -161,6 +168,43 @@ std::string responde(Tocador& tocador, const Arredores& arredores,
     return erro("verbo_ausente",
                 "a mensagem nao traz a chave \"verbo\" com valor de texto");
   const std::string& verbo = nome->texto;
+
+  if (verbo == "tocar_a_seguir") {
+    const Valor* caminho = argumento(msg, "caminho", Typo::Texto);
+    if (!caminho) return falta("caminho", "texto");
+    if (caminho->texto.empty()) return erro("argumento_invalido", "o caminho da faixa vem vazio");
+    return conforme(acoes.tocar_a_seguir(caminho->texto), "tocar_a_seguir");
+  }
+  if (verbo == "fila_prioritaria") {
+    const auto prioridades = tocador.prioridades();
+    Objecto resposta = abre_acerto();
+    resposta.par("revisao", inteiro(static_cast<long long>(prioridades.revisao)));
+    resposta.par("tocando_prioridade", booleano(prioridades.tocando_prioridade));
+    std::string caminhos = "[";
+    for (const auto& caminho : prioridades.caminhos) {
+      if (caminhos.size() > 1) caminhos += ',';
+      caminhos += texto(caminho);
+    }
+    resposta.par("caminhos", caminhos + "]");
+    return resposta.fecha();
+  }
+  if (verbo == "retirar_da_prioridade" || verbo == "limpar_prioridades") {
+    const Valor* revisao = argumento(msg, "revisao", Typo::Numero);
+    if (!revisao) return falta("revisao", "numero");
+    // JSON guarda numero em double: só inteiros exactamente representaveis.
+    if (!(revisao->numero >= 0 && revisao->numero <= 9007199254740991.0) ||
+        std::floor(revisao->numero) != revisao->numero)
+      return erro("argumento_invalido", "a revisao deve ser inteiro não negativo");
+    const auto revisao_esperada = static_cast<std::uint64_t>(revisao->numero);
+    if (verbo == "limpar_prioridades")
+      return conforme(acoes.limpar_prioridades(revisao_esperada), "limpar_prioridades");
+    const Valor* indice = argumento(msg, "indice", Typo::Numero);
+    if (!indice) return falta("indice", "numero");
+    if (!(indice->numero >= 0 && indice->numero < 1e9) || std::floor(indice->numero) != indice->numero)
+      return erro("argumento_invalido", "o indice deve ser inteiro não negativo");
+    return conforme(acoes.retirar_da_prioridade(static_cast<std::size_t>(indice->numero),
+                                              revisao_esperada), "retirar_da_prioridade");
+  }
 
   // O CONTRACTO, para que o outro lado o possa exigir antes de confiar.
   if (verbo == "versao") {
@@ -222,42 +266,35 @@ std::string responde(Tocador& tocador, const Arredores& arredores,
     if (alvo == nullptr) return falta("indice", "numero");
     if (!(alvo->numero >= 0.0 && alvo->numero < 1e9))
       return erro("argumento_invalido", "o indice esta fora de faixa razoavel");
-    if (!tocador.ir_para(static_cast<std::size_t>(alvo->numero)))
-      return recusado("ir_para");
-    return conforme(tocador.tocar_corrente(), "ir_para");
+    return conforme(acoes.ir_para(static_cast<std::size_t>(alvo->numero)), "ir_para");
   }
 
-  if (verbo == "tocar")    return conforme(tocador.tocar_corrente(), "tocar");
-  if (verbo == "pausar")   return conforme(tocador.pausar(), "pausar");
-  if (verbo == "retomar")  return conforme(tocador.retomar(), "retomar");
-  if (verbo == "proxima")  return conforme(tocador.proxima(), "proxima");
-  if (verbo == "anterior") return conforme(tocador.anterior(), "anterior");
-  // «parar» PAUSA, hoje. O nucleo não tem parada distincta da pausa, e alargar a
-  // sua interface seria editar src/nucleo/tocador.hpp, que a tarefa irmã está a
-  // reescrever. Das tres sahidas, não ter o verbo, mentir que para, ou tê-lo com
-  // o effeito que ha e dizê-lo, esta é a unica que não deixa o cliente a crer em
-  // cousa falsa. O documento o declara com estas palavras; e o NOME do verbo já é
-  // o certo, donde quando Tocador::parar() existir muda-se esta linha e o cliente
-  // do outro lado não muda uma letra.
-  if (verbo == "parar")    return conforme(tocador.pausar(), "parar");
+  if (verbo == "tocar")    return conforme(acoes.tocar_corrente(), "tocar");
+  if (verbo == "pausar")   return conforme(acoes.pausar(), "pausar");
+  if (verbo == "retomar")  return conforme(acoes.retomar(), "retomar");
+  if (verbo == "proxima")  return conforme(acoes.proxima(), "proxima");
+  if (verbo == "anterior") return conforme(acoes.anterior(), "anterior");
+  // «parar» conserva a pausa publicada no contracto. A mesma intenção passa
+  // pela casa das acções, inclusive quando o destino vivo é o projector.
+  if (verbo == "parar")    return conforme(acoes.pausar(), "parar");
 
   if (verbo == "buscar") {
     const Valor* alvo = argumento(msg, "segundos", Typo::Numero);
     if (alvo == nullptr) return falta("segundos", "numero");
     // O aparo pelas bordas da faixa mora no tractado do motor, em fonte unica, e
     // o Tocador o applica: não se repete aqui o que já está lavrado lá.
-    return conforme(tocador.buscar(alvo->numero), "buscar");
+    return conforme(acoes.buscar(alvo->numero), "buscar");
   }
   if (verbo == "volume") {
     const Valor* alvo = argumento(msg, "porcento", Typo::Numero);
     if (alvo == nullptr) return falta("porcento", "numero");
     const double bruto = alvo->numero;
     const int pedido = bruto < 0.0 ? 0 : (bruto > 100.0 ? 100 : static_cast<int>(bruto));
-    if (!tocador.volume(pedido)) return recusado("volume");
+    if (!acoes.volume(pedido)) return recusado("volume");
     // Responde-se o volume APARADO, e não o que se pediu: quem mandou 150 há de
     // ler 100, em vez de ficar a crer que assentou 150 e a estranhar o som.
     Objecto obra = abre_acerto();
-    obra.par("volume", inteiro(tocador.volume()));
+    obra.par("volume", inteiro(pedido));
     return obra.fecha();
   }
 
@@ -268,7 +305,7 @@ std::string responde(Tocador& tocador, const Arredores& arredores,
   if (verbo == "embaralhar") {
     const Valor* liga = argumento(msg, "ligado", Typo::Booleano);
     if (liga == nullptr) return falta("ligado", "booleano");
-    tocador.embaralhar(liga->booleano);
+    acoes.embaralhar(liga->booleano);
     Objecto obra = abre_acerto();
     obra.par("embaralhado", booleano(liga->booleano));
     return obra.fecha();
@@ -287,7 +324,7 @@ std::string responde(Tocador& tocador, const Arredores& arredores,
       return erro("argumento_invalido",
                   "o modo de repetir e \"nenhuma\", \"uma\" ou \"todas\"");
     }
-    tocador.repetir(qual);
+    acoes.repetir(qual);
     Objecto obra = abre_acerto();
     obra.par("repetir", texto(nucleo::nome_da_repeticao(qual)));
     return obra.fecha();

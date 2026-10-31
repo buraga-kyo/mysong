@@ -16,6 +16,7 @@
 #include "nucleo/rol.hpp"
 #include "tui/navegador.hpp"
 #include "tui/tabella.hpp"
+#include "tui/tokens.hpp"
 #include <ftxui/dom/node.hpp>
 #include <ftxui/screen/screen.hpp>
 
@@ -907,4 +908,119 @@ TEST_CASE("lista reserva espaco da imagem sem desenhar simbolos por baixo") {
       if (!glifo.empty() && glifo != " ") marcador_sem_imagem = true;
     }
   CHECK(marcador_sem_imagem);
+}
+
+// O PAI fica na folha: abrir não leva a outro quarto. Cada filha leva o id
+// da lista; a mesma musica pode morar em duas sem confundir o alvo do retirar.
+TEST_CASE("playlists em arvore conservam o pai e as operações das filhas") {
+  Cova cova;
+  CovaDoRol cova_das_listas;
+  REQUIRE(enche(cova.banco()));
+  nu::Biblioteca livraria(cova.banco());
+  nu::Roleiro roleiro(cova_das_listas.banco());
+  const int lista_da_manha = roleiro.cria("Da manhã");
+  const int lista_da_noite = roleiro.cria("Da noite");
+  const auto faixa = faz("Bach", "Cravo", "Fuga", 2);
+  REQUIRE(roleiro.junta(lista_da_manha, faixa.caminho));
+  REQUIRE(roleiro.junta(lista_da_noite, faixa.caminho));
+  tui::Navegador navegador(livraria, &roleiro, nullptr, true);
+  navegador.mostra_rois();
+  REQUIRE(navegador.vista().size() == 2);
+  REQUIRE_FALSE(navegador.entra());
+  CHECK(navegador.secao() == tui::Secao::Rois);
+  REQUIRE(navegador.vista().size() == 3);
+  CHECK(navegador.vista()[0].expandida);
+  CHECK(navegador.caminho_eleito().empty());
+  navegador.desce();
+  CHECK(navegador.vista()[1].lista_mae == lista_da_manha);
+  CHECK(navegador.nome_do_rol_eleito() == "Da manhã");
+  CHECK(navegador.caminho_eleito() == faixa.caminho);
+  CHECK(navegador.entra());
+  REQUIRE(navegador.retira_do_rol());
+  CHECK(roleiro.faixas(lista_da_manha).empty());
+  CHECK(roleiro.faixas(lista_da_noite).size() == 1);
+  CHECK(navegador.volta());
+  CHECK(navegador.secao() == tui::Secao::Rois);
+  CHECK(navegador.eleito() == 0);
+  CHECK_FALSE(navegador.vista()[0].expandida);
+}
+
+TEST_CASE("buscar na arvore encontra filha e conserva a identidade da playlist") {
+  Cova cova;
+  CovaDoRol cova_das_listas;
+  REQUIRE(enche(cova.banco()));
+  nu::Biblioteca livraria(cova.banco());
+  nu::Roleiro roleiro(cova_das_listas.banco());
+  const int lista = roleiro.cria("Minha seleção");
+  const auto faixa = faz("Bach", "Cravo", "Fuga", 2);
+  REQUIRE(roleiro.junta(lista, faixa.caminho));
+  tui::Navegador navegador(livraria, &roleiro, nullptr, true);
+  navegador.mostra_rois();
+  navegador.filtra("Fuga");
+  REQUIRE(navegador.vista().size() == 2);
+  CHECK(navegador.vista()[0].texto == "Minha seleção");
+  CHECK(navegador.vista()[1].lista_mae == lista);
+  navegador.desce();
+  CHECK(navegador.caminho_eleito() == faixa.caminho);
+}
+
+TEST_CASE("favoritas entram na navegação e o raio tem uma caixa independente") {
+  Cova cova;
+  Cova cova_dos_gostos;
+  REQUIRE(enche(cova.banco()));
+  nu::Biblioteca livraria(cova.banco());
+  nu::GostosDoUsuario gostos(cova_dos_gostos.banco());
+  const auto faixa = faz("Bach", "Cravo", "Fuga", 2);
+  REQUIRE(gostos.marca_favorita(faixa, true));
+  tui::Navegador navegador(livraria, nullptr, &gostos);
+  REQUIRE(navegador.vai_para(tui::Secao::Favoritas));
+  REQUIRE(navegador.vista().size() == 1);
+  CHECK(navegador.caminho_eleito() == faixa.caminho);
+  CHECK(navegador.entra());
+  std::vector<ftxui::Box> caixas_das_linhas;
+  std::vector<ftxui::Box> caixas_dos_raios;
+  auto tela = ftxui::Screen::Create(ftxui::Dimension::Fixed(60), ftxui::Dimension::Fixed(6));
+  const std::unordered_set<std::string> favoritas = {faixa.caminho};
+  ftxui::Render(tela, tui::elemento_da_tabella(navegador, 0, 6, 60, {},
+      &caixas_das_linhas, nullptr, true, nullptr, nullptr, &favoritas, &caixas_dos_raios));
+  REQUIRE(caixas_das_linhas.size() == 1);
+  REQUIRE(caixas_dos_raios.size() == 1);
+  CHECK(caixas_dos_raios[0].x_min == 57);
+  CHECK(caixas_dos_raios[0].x_max == 59);
+  CHECK(caixas_das_linhas[0].Contain(58, caixas_dos_raios[0].y_min));
+  CHECK(tela.PixelAt(58, 0).character == "\uf0e7");
+  const auto laranja = tui::tokens::rgb(tui::tokens::data3);
+  CHECK(tela.PixelAt(58, 0).foreground_color == ftxui::Color::RGB(laranja.r, laranja.g, laranja.b));
+  CHECK(tela.PixelAt(11, 2).character == "─");
+  const std::unordered_set<std::string> sem_favoritas;
+  auto tela_sem_marca = ftxui::Screen::Create(ftxui::Dimension::Fixed(60), ftxui::Dimension::Fixed(6));
+  ftxui::Render(tela_sem_marca, tui::elemento_da_tabella(navegador, 0, 6, 60, {},
+      nullptr, nullptr, true, nullptr, nullptr, &sem_favoritas));
+  CHECK(tela_sem_marca.PixelAt(58, 0).foreground_color != ftxui::Color::RGB(laranja.r, laranja.g, laranja.b));
+  REQUIRE(gostos.marca_favorita(faixa, false));
+  navegador.recarrega();
+  CHECK(navegador.vista().empty());
+}
+
+TEST_CASE("mover uma filha na arvore conserva o pai e segue a musica") {
+  Cova cova;
+  CovaDoRol cova_das_listas;
+  REQUIRE(enche(cova.banco()));
+  nu::Biblioteca livraria(cova.banco());
+  nu::Roleiro roleiro(cova_das_listas.banco());
+  const int lista = roleiro.cria("Da manhã");
+  const auto primeira_faixa = faz("Bach", "Cravo", "Fuga", 2);
+  const auto segunda_faixa = faz("Ada Lovelace", "Máquina", "Tear", 3);
+  REQUIRE(roleiro.junta(lista, primeira_faixa.caminho));
+  REQUIRE(roleiro.junta(lista, segunda_faixa.caminho));
+  tui::Navegador navegador(livraria, &roleiro, nullptr, true);
+  navegador.mostra_rois();
+  CHECK_FALSE(navegador.entra());
+  navegador.desce();
+  REQUIRE(navegador.desce_no_rol());
+  CHECK(navegador.caminho_eleito() == primeira_faixa.caminho);
+  CHECK(navegador.vista()[0].texto == "Da manhã");
+  CHECK(roleiro.faixas(lista) == std::vector<std::string>{segunda_faixa.caminho, primeira_faixa.caminho});
+  REQUIRE(navegador.sobe_no_rol());
+  CHECK(navegador.caminho_eleito() == primeira_faixa.caminho);
 }

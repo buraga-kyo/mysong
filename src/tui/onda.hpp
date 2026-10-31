@@ -42,7 +42,14 @@ std::vector<float> dobrar(const std::vector<float>& pontos, std::size_t largura)
 ftxui::Element elemento_da_onda(const std::vector<float>& pontos,
                                 double posicao, double duracao,
                                 std::size_t largura, bool com_foco,
-                                ftxui::Box* caixa = nullptr);
+                                ftxui::Box* caixa = nullptr, bool fundo_transparente = false);
+
+// A ONDA occupa só a ultima linha do espectro, encostada ao footer. O tempo
+// já se lê no transporte; repeti-lo aqui empurrava a onda uma linha acima.
+// A composição conserva a tinta das barras cheias por tras dos glifos.
+ftxui::Element progresso_sobre_o_espectro(ftxui::Element espectro,
+    const std::vector<float>& pontos, double posicao, double duracao,
+    std::size_t largura, bool com_foco, ftxui::Box* caixa = nullptr);
 
 }  // namespace mysong::tui
 

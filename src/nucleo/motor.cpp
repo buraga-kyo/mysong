@@ -29,6 +29,7 @@
 // ══════════════════════════════════════════════════════════════════════════
 #include <cstdlib>
 #include "nucleo/motor.hpp"
+#include <algorithm>
 
 #include "nucleo/libmpv.hpp"
 
@@ -116,7 +117,8 @@ MotorMpv::MotorMpv(MotorMpv&& outro) noexcept
       estado_(outro.estado_),
       posicao_(outro.posicao_),
       duracao_(outro.duracao_),
-      fim_natural_(outro.fim_natural_) {
+      fim_natural_(outro.fim_natural_),
+      equalizador_aplicado_(outro.equalizador_aplicado_) {
   outro.punho_ = nullptr;
 }
 
@@ -267,6 +269,25 @@ bool MotorMpv::volume(int porcento) {
   double valor = static_cast<double>(aparar_volume(porcento));
   return mpv().mpv_set_property(punho_, "volume", MPV_FORMAT_DOUBLE, &valor) >=
          0;
+}
+
+// Um filtro com rótulo proprio: não substitue o af inteiro nem toca no grafo
+// lavfi-complex da separação. Substituir pelo mesmo rótulo actualiza a curva.
+bool MotorMpv::equalizar(const GanhosDoEqualizador& ganhos) {
+  if (!ganhos_validos(ganhos) || !punho_) return false;
+  const bool plano = std::all_of(ganhos.begin(), ganhos.end(), [](int ganho) { return ganho == 0; });
+  if (plano) {
+    if (!equalizador_aplicado_) return true;
+    const char* remove[] = {"af", "remove", "@mysong-equalizador", nullptr};
+    if (mpv().mpv_command(punho_, remove) < 0) return false;
+    equalizador_aplicado_ = false;
+    return true;
+  }
+  const auto filtro = "@mysong-equalizador:lavfi=[" + grafo_do_equalizador(ganhos) + "]";
+  const char* aplica[] = {"af", "add", filtro.c_str(), nullptr};
+  if (mpv().mpv_command(punho_, aplica) < 0) return false;
+  equalizador_aplicado_ = true;
+  return true;
 }
 
 bool MotorMpv::original() {

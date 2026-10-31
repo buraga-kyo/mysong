@@ -16,6 +16,7 @@
 //                   não por conta apartada que envelheceria em silencio.
 // ══════════════════════════════════════════════════════════════════════════
 #include "tui/arrowline.hpp"
+#include <ftxui/screen/string.hpp>
 
 #include <cstddef>
 #include <string>
@@ -83,12 +84,12 @@ std::vector<Pedaco> Fita::compor() const {
   return fita;
 }
 
-// Conta-se em CODEPOINTS: para o CJK e o emoji, de duas collunas, SUBESTIMA.
+// Mede-se pela mesma regua do FTXUI: o raio ocupa duas cellas. Contar
+// bytes lideres deixava a direita uma cella fóra e o clique fora do desenho.
 std::size_t Fita::largura_exigida() const {
   std::size_t collunas = 0;
   for (const Pedaco& pedaco : compor())
-    for (const unsigned char byte : pedaco.texto)
-      if ((byte & 0xC0) != 0x80) ++collunas;  // conta-se so o byte lider
+    collunas += static_cast<std::size_t>(ftxui::string_width(pedaco.texto));
   return collunas;
 }
 

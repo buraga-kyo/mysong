@@ -26,6 +26,7 @@
 #include "nucleo/biblioteca.hpp"
 #include "nucleo/catalogo.hpp"
 #include "nucleo/rol.hpp"
+#include "nucleo/gostos.hpp"
 
 namespace mysong::tui {
 
@@ -38,7 +39,7 @@ namespace mysong::tui {
 // As LISTAS entram como DUAS secções, e não uma: a lista das listas e o dentro de
 // uma lista são vistas differentes, com ordens differentes e teclas differentes.
 // Uma só obrigaria a perguntar «estou dentro ou fóra?» em todo ramo.
-enum class Secao { Artistas, Albuns, Faixas, Busca, Rede, Rois, NoRol, Lista };
+enum class Secao { Artistas, Albuns, Faixas, Busca, Rede, Rois, NoRol, Lista, Favoritas };
 
 // Uma LINHA do que está á vista. O texto é o que se mostra; a `chave` é o que a
 // ordem `entra` consome, e nem sempre são a mesma cousa: o album mostra-se pelo
@@ -52,6 +53,8 @@ struct Linha {
   // O INDICE do achado de que a linha veio (Rede; menos um nas demais). Nunca se
   // exibe: é por elle que o achado eleito se acha com o filtro posto (issue #56).
   int origem = -1;
+  int lista_mae = 0;  // zero no cabeçalho; nas filhas, id da playlist
+  bool expandida = false;
 };
 
 // A JANELLA da rolagem: qual a primeira linha a mostrar, dada a altura da
@@ -73,8 +76,13 @@ class Navegador {
   // navegação do acervo não ha de ser obrigada a erguer banco de listas para provar
   // que descer de artista para album funcciona. Nullo quer dizer «esta corrida não
   // tem listas», e as secções d'ellas ficam vazias em vez de estourarem.
+  // A janella pede listas_em_arvore: o pai e as filhas compartilham a vista.
+  // O modo por degraus permanece para consumidores que navegam por secções;
+  // os dous usam o mesmo banco e as mesmas operações, sem duplicar playlists.
   explicit Navegador(const nucleo::Biblioteca& livraria,
-                     nucleo::Roleiro* roleiro = nullptr);
+                     nucleo::Roleiro* roleiro = nullptr,
+                     nucleo::GostosDoUsuario* gostos = nullptr,
+                     bool listas_em_arvore = false);
 
   Navegador(const Navegador&) = delete;
   Navegador& operator=(const Navegador&) = delete;
@@ -205,6 +213,9 @@ class Navegador {
 
   const nucleo::Biblioteca& livraria_;
   nucleo::Roleiro* roleiro_ = nullptr;
+  nucleo::GostosDoUsuario* gostos_ = nullptr;
+  bool listas_em_arvore_ = false;
+  int lista_expandida_ = 0;
   int rol_corrente_ = 0;
   std::string nome_corrente_;
   // NASCE nas MINHAS MÚSICAS, e não na arvore dos artistas (issue #93): o acervo

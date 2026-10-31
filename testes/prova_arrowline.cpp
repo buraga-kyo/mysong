@@ -222,3 +222,9 @@ TEST_CASE("a côr veste-se em sequencia SGR de truecolor") {
 // ══════════════════════════════════════════════════════════════════════════
 //   Da lavra do eminente Doutor BRAGA US., Braga Us ✒
 // ══════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("a fita mede o raio em cellas e não em bytes ou letras") {
+  mysong::tui::Fita fita(mysong::tui::Sentido::Dextra);
+  fita.junta({"⚡", "#000000", "#ffffff"});
+  CHECK(fita.largura_exigida() == 3);  // duas do raio e uma da seta final
+}

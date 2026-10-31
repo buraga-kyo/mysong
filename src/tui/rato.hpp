@@ -35,6 +35,7 @@ inline ftxui::Box caixa_por_pintar() noexcept { return {0, -1, 0, -1}; }
 // n'um vector é endereço que a primeira peça nova desloca em silencio.
 struct CaixasDoCabecalho {
   ftxui::Box aba_mysong = caixa_por_pintar();
+  ftxui::Box aba_favoritas = caixa_por_pintar();
   ftxui::Box aba_playlists = caixa_por_pintar();
   ftxui::Box aba_download = caixa_por_pintar();
   ftxui::Box botao_tocar = caixa_por_pintar();
@@ -63,6 +64,7 @@ struct CaixasDaTela {
   // Uma por linha VISIVEL da pauta, e sómente por linha que existe: a altura
   // que sobra abaixo da lista não é alvo de cousa alguma.
   std::vector<ftxui::Box> linhas;
+  std::vector<ftxui::Box> raios;
   // A linha da vista que está no alto: é ella que faz o indice VISIVEL virar o
   // indice ABSOLUTO da vista do navegador, que é o que a eleição consome.
   std::size_t primeira_linha = 0;

@@ -85,7 +85,7 @@ execute_process(
   COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch_ftxui_sync.py" "${MYSONG_FTXUI_APP}"
   COMMAND_ERROR_IS_FATAL ANY)
 
-add_library(mysong_core STATIC src/nucleo/marca.cpp src/tui/arrowline.cpp src/tui/orquestrador.cpp)
+add_library(mysong_core STATIC src/nucleo/marca.cpp src/tui/arrowline.cpp src/aplicacao/servicos.cpp)
 target_include_directories(mysong_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(mysong_core PRIVATE ${MYSONG_AVISOS})
 
@@ -542,3 +542,25 @@ target_sources(mysong_core PRIVATE src/nucleo/sessao_do_terminal.cpp)
 target_sources(mysong_core PRIVATE src/tui/mp3.cpp)
 
 target_sources(mysong_core PRIVATE src/tui/redimensionamento.cpp)
+
+# O trabalhador não depende da TUI; possui fio, pedidos e correio.
+target_sources(mysong_core PRIVATE src/aplicacao/busca_na_rede.cpp)
+
+# O catalogo partilha o contracto de cancelamento do nucleo.
+target_sources(mysong_core PRIVATE src/aplicacao/catalogo.cpp)
+
+# Pedidos de fundo e cadencia independentes da janella.
+target_sources(mysong_core PRIVATE src/aplicacao/playlist.cpp src/aplicacao/varredura.cpp src/aplicacao/cadencia.cpp)
+
+target_sources(mysong_core PRIVATE src/aplicacao/acoes_de_reproducao.cpp)
+
+target_sources(mysong_core PRIVATE src/tui/prioridades.cpp)
+
+# Estado versionado e gravação atomica da sessão de reprodução.
+target_sources(mysong_core PRIVATE src/aplicacao/sessao.cpp)
+
+# Recursos musicaes: modos, equalizador, gostos persistentes e paleta partilhada.
+target_sources(mysong_core PRIVATE src/tui/visualizacoes.cpp src/nucleo/equalizador.cpp
+  src/nucleo/gostos.cpp src/tui/recursos.cpp src/tui/catalogo_de_comandos.cpp)
+target_sources(mysong_core PRIVATE src/tui/carregamento.cpp)
+target_sources(mysong_core PRIVATE src/tui/apresentacao_das_imagens.cpp)

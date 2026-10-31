@@ -350,27 +350,126 @@ CapaPintada pinta_imagem(const std::filesystem::path& imagem,
   return pintada;
 }
 
-const CapaPintada& Galeria::capa(const std::filesystem::path& faixa,
-                                 std::size_t collunas, std::size_t linhas) {
-  const std::string chave = chave_do_cache(faixa, collunas, linhas);
-  const auto assento = guardadas_.find(chave);
-  if (assento != guardadas_.end()) return assento->second;
+Galeria::~Galeria() { encerra(); }
 
-  CapaPintada pintada;
-  if (collunas > 0 && linhas > 0 && !faixa.empty()) {
-    // A capa AO LADO ganha da embutida: ella é a que o operador pode trocar sem
-    // reescrever a etiqueta, e por isso é a que elle manda.
-    std::filesystem::path imagem = capa_ao_lado(faixa);
-    if (imagem.empty()) imagem = extrahe_embutida(faixa);
-    pintada = pinta_imagem(imagem, collunas, linhas, com_sextante_);
-    if (pintada.achada) ++renders_;
-  }
-  // A AUSENCIA guarda-se tambem: sem isto, album sem capa faria a Casa procurar o
-  // arquivo no disco vinte vezes por segundo para achar sempre o mesmo nada.
-  return guardadas_.emplace(chave, std::move(pintada)).first->second;
+void Galeria::inicia_em_segundo_plano() {
+  std::lock_guard<std::mutex> chave(tranca_);
+  if (em_segundo_plano_) return;
+  encerrando_ = false;
+  em_segundo_plano_ = true;
+  trabalhador_ = std::thread([this] { trabalha(); });
 }
 
-std::size_t Galeria::quantos_renders() const noexcept { return renders_; }
+void Galeria::descarta_pedidos() {
+  std::lock_guard<std::mutex> chave(tranca_);
+  for (const auto& pedido : pedidos_) pendentes_.erase(pedido.chave);
+  pedidos_.clear();
+}
+
+void Galeria::encerra() {
+  {
+    std::lock_guard<std::mutex> chave(tranca_);
+    encerrando_ = true;
+    for (const auto& pedido : pedidos_) pendentes_.erase(pedido.chave);
+    pedidos_.clear();
+  }
+  acorda_.notify_all();
+  if (trabalhador_.joinable()) trabalhador_.join();
+}
+
+bool Galeria::pendente(const std::filesystem::path& faixa, std::size_t largura, std::size_t altura) const {
+  std::lock_guard<std::mutex> chave(tranca_);
+  return pendentes_.count(chave_da_preparacao(faixa, largura, altura)) != 0;
+}
+
+std::string Galeria::chave_da_preparacao(const std::filesystem::path& faixa, std::size_t largura, std::size_t altura) const {
+  // A imagem nativa pertence á FAIXA, inclusive quando duas etiquetas da
+  // mesma pasta têm capas differentes. O retracto que a precede deve casar.
+  return chave_do_cache(faixa, largura, altura) +
+      (em_segundo_plano_ ? "\x1f" + faixa.lexically_normal().string() : "");
+}
+
+bool Galeria::pronta(const std::filesystem::path& faixa, std::size_t largura, std::size_t altura) const {
+  std::lock_guard<std::mutex> chave(tranca_);
+  return guardadas_.count(chave_da_preparacao(faixa, largura, altura)) != 0;
+}
+
+const CapaPintada* Galeria::consulta(const std::filesystem::path& faixa, std::size_t largura, std::size_t altura) const {
+  std::lock_guard<std::mutex> chave(tranca_);
+  const auto pronta = guardadas_.find(chave_da_preparacao(faixa, largura, altura));
+  return pronta == guardadas_.end() ? nullptr : &pronta->second;
+}
+
+bool Galeria::tem_pedidos() const {
+  std::lock_guard<std::mutex> chave(tranca_);
+  return !pendentes_.empty();
+}
+
+std::size_t Galeria::revisao() const {
+  std::lock_guard<std::mutex> chave(tranca_);
+  return revisao_;
+}
+
+CapaPintada Galeria::prepara(const PedidoDaCapa& pedido) {
+  if (renderizador_) return renderizador_(pedido.faixa, pedido.largura, pedido.altura, com_sextante_);
+  if (pedido.faixa.empty() || pedido.largura == 0 || pedido.altura == 0) return {};
+  auto imagem = capa_ao_lado(pedido.faixa);
+  if (imagem.empty()) imagem = extrahe_embutida(pedido.faixa);
+  return pinta_imagem(imagem, pedido.largura, pedido.altura, com_sextante_);
+}
+
+void Galeria::trabalha() {
+  for (;;) {
+    PedidoDaCapa pedido;
+    {
+      std::unique_lock<std::mutex> chave(tranca_);
+      acorda_.wait(chave, [this] { return encerrando_ || !pedidos_.empty(); });
+      if (encerrando_) return;
+      pedido = std::move(pedidos_.front());
+      pedidos_.pop_front();
+    }
+    CapaPintada pintada;
+    try { pintada = prepara(pedido); } catch (...) { /* Falha de capa não derruba o tocador. */ }
+    {
+      std::lock_guard<std::mutex> chave(tranca_);
+      if (pintada.achada) ++renders_;
+      guardadas_.emplace(pedido.chave, std::move(pintada));
+      pendentes_.erase(pedido.chave);
+      ++revisao_;
+    }
+  }
+}
+
+const CapaPintada& Galeria::capa(const std::filesystem::path& faixa,
+                                 std::size_t collunas, std::size_t linhas) {
+  std::lock_guard<std::mutex> chave(tranca_);
+  const auto chave_do_pedido = chave_da_preparacao(faixa, collunas, linhas);
+  const auto assento = guardadas_.find(chave_do_pedido);
+  if (assento != guardadas_.end()) return assento->second;
+  PedidoDaCapa pedido{faixa, collunas, linhas, chave_do_pedido};
+  if (em_segundo_plano_) {
+    static const CapaPintada aguardando;
+    if (!encerrando_ && pendentes_.insert(chave_do_pedido).second) {
+      // Só interessam as capas visiveis. A fila tem tecto para uma rolagem
+      // rapida não deixar centenas de conversões antigas na frente da tela.
+      if (pedidos_.size() >= 24) {
+        pendentes_.erase(pedidos_.front().chave);
+        pedidos_.pop_front();
+      }
+      pedidos_.push_back(std::move(pedido));
+      acorda_.notify_one();
+    }
+    return aguardando;
+  }
+  auto pintada = prepara(pedido);
+  if (pintada.achada) ++renders_;
+  return guardadas_.emplace(chave_do_pedido, std::move(pintada)).first->second;
+}
+
+std::size_t Galeria::quantos_renders() const noexcept {
+  std::lock_guard<std::mutex> chave(tranca_);
+  return renders_;
+}
 
 namespace {
 

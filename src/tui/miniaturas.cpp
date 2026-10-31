@@ -6,6 +6,12 @@
 
 namespace mysong::tui {
 
+bool rectangulos_se_cruzam(Rectangulo primeiro, Rectangulo segundo) noexcept {
+  if (primeiro.vazio() || segundo.vazio()) return false;
+  return primeiro.x < segundo.x + segundo.largura && segundo.x < primeiro.x + primeiro.largura &&
+         primeiro.y < segundo.y + segundo.altura && segundo.y < primeiro.y + primeiro.altura;
+}
+
 std::vector<MiniaturaDaLista> miniaturas_da_lista(
     const std::vector<Linha>& vista, std::size_t primeira, Rectangulo pauta,
     bool habilitadas,

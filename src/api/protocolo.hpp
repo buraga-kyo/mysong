@@ -37,6 +37,8 @@ class Biblioteca;
 class Estaleiro;
 }  // namespace mysong::nucleo
 
+namespace mysong::aplicacao { class AcoesDeReproducao; }
+
 namespace mysong::api {
 
 // A VERSÃO do contracto. Sobe quando a mudança pode quebrar cliente que já
@@ -56,16 +58,15 @@ constexpr int kVersaoDoProtocolo = 2;
 // pode não ter índice nem fila de baixa; o protocolo diz a falta em vez de a
 // calar. Quem as empresta ha de mantê-las vivas mais tempo que o servidor.
 //
-// E ha uma SEGUNDA metade d'esse dever, que se escreve aqui porque é aqui que
-// quem empresta olha: a Bibliotheca NÃO tem tranca propria, e o reabre() d'ella
-// troca o punho do banco. Quem a emprestar a este servidor não a ha de reabrir
-// n'outro fio enquanto o socket bate, sob pena de o protocolo lêr um punho que
-// já se fechou. Hoje ninguem o faz (a superficie viva não varre, e o
-// Servidor::pulsa() bate na MESMA linha do Tocador::pulsa()); quem ligar este
-// socket á janella, que varre em fio proprio, ha de resolvê-lo primeiro.
+// A bibliotheca protege suas leituras e reabertura com a propria tranca.
+// O servidor guarda ponteiros emprestados; o dono da applicação encerra a
+// cadencia antes de desfazer estes recursos ou a casa das acções.
 struct Arredores {
   const nucleo::Biblioteca* livraria = nullptr;
   nucleo::Estaleiro* estaleiro = nullptr;
+  // Opcional para clientes que só possuem audio. Na applicação viva aponta
+  // para a MESMA casa usada por teclado, rato e MPRIS.
+  aplicacao::AcoesDeReproducao* acoes = nullptr;
 };
 
 // Uma linha entra, uma linha sahe. Cadeia vazia é «nada a responder».

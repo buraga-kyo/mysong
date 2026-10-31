@@ -49,7 +49,7 @@ struct GrupoDaAjuda {
   std::vector<LinhaDaAjuda> linhas;
 };
 
-// taboada_da_ajuda, TODOS os atalhos, em grupos: TOCADOR, NAVEGAÇÃO, FAIXA,
+// taboada_da_ajuda deriva o catálogo partilhado com a paleta, em grupos: TOCADOR, NAVEGAÇÃO, FAIXA,
 // PLAYLISTS, DOWNLOAD, RATO. Funcção pura, e a UNICA verdade do que o HELP
 // diz: o README transcreve-a, e a bateria confere-a contra as taboadas.
 std::vector<GrupoDaAjuda> taboada_da_ajuda();

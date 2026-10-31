@@ -14,6 +14,7 @@
 //                   de embrulho o rodeia, que é cousa que elle muda.
 // ══════════════════════════════════════════════════════════════════════════
 #include "nucleo/catalogo.hpp"
+#include "nucleo/cancelamento.hpp"
 
 #include <curl/curl.h>
 
@@ -113,6 +114,9 @@ Catalogo le_catalogo(std::string_view corpo) {
 }
 
 bool busca_catalogo(std::string_view crua, Catalogo* catalogo) {
+  // Não abre ligação para pedido que já foi substituido. Durante a rede,
+  // o callback do curl consulta a mesma bandeira armada pelo trabalhador.
+  if (baixa_interrompida()) return false;
   const std::string id = id_da_playlist(crua);
   if (id.empty()) return false;
   CURL* punho = curl_easy_init();
@@ -127,6 +131,8 @@ bool busca_catalogo(std::string_view crua, Catalogo* catalogo) {
   // O signal cala-se, pela razão que o tractado do musicbrainz escreve por
   // extenso: o resolvedor do curl arma alarm(), e a obra tem mais de um fio.
   curl_easy_setopt(punho, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt(punho, CURLOPT_NOPROGRESS, 0L);
+  curl_easy_setopt(punho, CURLOPT_XFERINFOFUNCTION, consulta_interrupcao);
   // O Spotify recusa quem não se nomeie por navegador. Diz-se o que se é DEPOIS do
   // que elle exige: mentir sobre o navegador é o preço de a pagina ser servida, e
   // o nome d'esta obra vae no fim para que o registro d'elles saiba quem pediu.
@@ -136,7 +142,7 @@ bool busca_catalogo(std::string_view crua, Catalogo* catalogo) {
                    "mysong/0.1");
   const CURLcode desfecho = curl_easy_perform(punho);
   curl_easy_cleanup(punho);
-  if (desfecho != CURLE_OK) return false;
+  if (desfecho != CURLE_OK || baixa_interrompida()) return false;
   if (catalogo != nullptr) *catalogo = le_catalogo(corpo);
   return true;
 }

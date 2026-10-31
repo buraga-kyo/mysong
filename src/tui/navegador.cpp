@@ -74,14 +74,38 @@ void Navegador::refaz_vista() {
                           faixa.duracao, faixa.artista});
       break;
 
+    case Secao::Favoritas:
+      if (gostos_ != nullptr)
+        for (const auto& faixa : gostos_->favoritas())
+          if (contem_sem_caixa(faixa.titulo + " " + faixa.artista, termo_))
+            vista_.push_back({faixa.titulo.empty() ? std::filesystem::path(faixa.caminho).filename().string() : faixa.titulo,
+                              faixa.caminho, faixa.numero, faixa.duracao, faixa.artista});
+      break;
     case Secao::Rois:
       // As listas do banco. A conta dos itens vae na columna do numero, que é a que
       // a tabella já sabe pintar: lista de tres faixas mostra tres.
       if (roleiro_ != nullptr)
         for (const nucleo::Rol& rol : roleiro_->rois())
-          if (contem_sem_caixa(rol.nome, termo_))
-            vista_.push_back(
-                {rol.nome, std::to_string(rol.id), rol.quantos, 0, {}});
+          {
+            // O PAI permanece á vista. O filtro procura tambem nas filhas:
+            // achar uma musica não ha de esconder de qual lista ella veio.
+            std::vector<Linha> filhas;
+            int ordem_da_faixa = 0;
+            if (listas_em_arvore_ && (rol.id == lista_expandida_ || !termo_.empty()))
+              for (const auto& caminho : roleiro_->faixas(rol.id)) {
+                nucleo::Faixa faixa;
+                livraria_.acha_por_caminho(caminho, faixa);
+                const auto titulo = faixa.titulo.empty()
+                    ? std::filesystem::path(caminho).filename().string() : faixa.titulo;
+                ++ordem_da_faixa;
+                if (contem_sem_caixa(titulo + " " + faixa.artista, termo_) || contem_sem_caixa(rol.nome, termo_))
+                  filhas.push_back({titulo, caminho, ordem_da_faixa, faixa.duracao, faixa.artista, -1, rol.id});
+              }
+            if (!contem_sem_caixa(rol.nome, termo_) && filhas.empty()) continue;
+            vista_.push_back({rol.nome, std::to_string(rol.id), rol.quantos, 0, {}, -1, 0,
+                              listas_em_arvore_ && (rol.id == lista_expandida_ || !filhas.empty())});
+            vista_.insert(vista_.end(), filhas.begin(), filhas.end());
+          }
       break;
 
     case Secao::NoRol:
@@ -151,8 +175,10 @@ std::size_t primeira_a_mostrar(std::size_t eleito, std::size_t quantas,
 }
 
 Navegador::Navegador(const nucleo::Biblioteca& livraria,
-                     nucleo::Roleiro* roleiro)
-    : livraria_(livraria), roleiro_(roleiro) {
+                     nucleo::Roleiro* roleiro, nucleo::GostosDoUsuario* gostos,
+                     bool listas_em_arvore)
+    : livraria_(livraria), roleiro_(roleiro), gostos_(gostos),
+      listas_em_arvore_(listas_em_arvore) {
   refaz_vista();
 }
 
@@ -188,7 +214,8 @@ void Navegador::filtra(std::string termo) {
 std::string Navegador::caminho_eleito() const {
   if (vista_.empty()) return {};
   if (secao_ != Secao::Faixas && secao_ != Secao::Busca &&
-      secao_ != Secao::NoRol)
+      secao_ != Secao::NoRol && secao_ != Secao::Favoritas &&
+      !(secao_ == Secao::Rois && vista_[eleito_].lista_mae != 0))
     return {};
   return vista_[eleito_].chave;
 }
@@ -217,11 +244,17 @@ std::vector<nucleo::Rol> Navegador::rois() const {
 
 int Navegador::id_do_eleito() const {
   if (secao_ != Secao::Rois || vista_.empty()) return 0;
-  return std::atoi(vista_[eleito_].chave.c_str());
+  return vista_[eleito_].lista_mae != 0 ? vista_[eleito_].lista_mae
+      : std::atoi(vista_[eleito_].chave.c_str());
 }
 
 std::string Navegador::nome_do_rol_eleito() const {
-  if (secao_ == Secao::Rois && !vista_.empty()) return vista_[eleito_].texto;
+  if (secao_ == Secao::Rois && !vista_.empty()) {
+    if (vista_[eleito_].lista_mae == 0) return vista_[eleito_].texto;
+    for (const auto& linha : vista_)
+      if (linha.lista_mae == 0 && linha.chave == std::to_string(vista_[eleito_].lista_mae)) return linha.texto;
+    return {};
+  }
   if (secao_ == Secao::NoRol && !trilha_.empty()) return trilha_.front();
   return {};
 }
@@ -274,32 +307,35 @@ bool Navegador::junta_ao_rol(const std::string& caminho) {
 }
 
 bool Navegador::retira_do_rol() {
-  if (roleiro_ == nullptr || secao_ != Secao::NoRol || vista_.empty())
+  if (roleiro_ == nullptr || vista_.empty() ||
+      (secao_ != Secao::NoRol && !(secao_ == Secao::Rois && vista_[eleito_].lista_mae != 0)))
     return false;
   // A ORDEM vem da columna do numero, que refaz_vista encheu com a ordem mais um.
   // Não vem do indice do eleito: com filtro posto, o indice da vista e a ordem no
   // banco desencontram-se, e retirar-se-hia a faixa errada.
-  if (!roleiro_->retira(rol_corrente_, vista_[eleito_].numero - 1)) return false;
+  if (!roleiro_->retira(secao_ == Secao::Rois ? id_do_eleito() : rol_corrente_, vista_[eleito_].numero - 1)) return false;
   refaz_vista();
   return true;
 }
 
 bool Navegador::sobe_no_rol() {
-  if (roleiro_ == nullptr || secao_ != Secao::NoRol || vista_.empty())
+  if (roleiro_ == nullptr || vista_.empty() ||
+      (secao_ != Secao::NoRol && !(secao_ == Secao::Rois && vista_[eleito_].lista_mae != 0)))
     return false;
   const int ordem = vista_[eleito_].numero - 1;
   if (ordem <= 0) return false;  // o primeiro não sobe
-  if (!roleiro_->troca(rol_corrente_, ordem, ordem - 1)) return false;
+  if (!roleiro_->troca(secao_ == Secao::Rois ? id_do_eleito() : rol_corrente_, ordem, ordem - 1)) return false;
   if (eleito_ > 0) --eleito_;  // o olho segue a faixa que se moveu
   refaz_vista();
   return true;
 }
 
 bool Navegador::desce_no_rol() {
-  if (roleiro_ == nullptr || secao_ != Secao::NoRol || vista_.empty())
+  if (roleiro_ == nullptr || vista_.empty() ||
+      (secao_ != Secao::NoRol && !(secao_ == Secao::Rois && vista_[eleito_].lista_mae != 0)))
     return false;
   const int ordem = vista_[eleito_].numero - 1;
-  if (!roleiro_->troca(rol_corrente_, ordem, ordem + 1)) return false;
+  if (!roleiro_->troca(secao_ == Secao::Rois ? id_do_eleito() : rol_corrente_, ordem, ordem + 1)) return false;
   if (eleito_ + 1 < vista_.size()) ++eleito_;
   refaz_vista();
   return true;
@@ -386,8 +422,21 @@ bool Navegador::entra() {
       break;
     case Secao::Faixas:
     case Secao::Busca:
+    case Secao::Favoritas:
       return true;  // já é faixa: quem chama manda tocar
     case Secao::Rois:
+      if (listas_em_arvore_) {
+        if (degrau.lista_mae != 0) return true;
+        rol_corrente_ = std::atoi(degrau.chave.c_str());
+        nome_corrente_ = degrau.texto;
+        lista_expandida_ = lista_expandida_ == rol_corrente_ ? 0 : rol_corrente_;
+        const auto chave_do_pai = degrau.chave;
+        refaz_vista();
+        for (std::size_t indice_da_linha = 0; indice_da_linha < vista_.size(); ++indice_da_linha)
+          if (vista_[indice_da_linha].chave == chave_do_pai && vista_[indice_da_linha].lista_mae == 0)
+            eleito_ = indice_da_linha;
+        return false;
+      }
       // Entrar n'uma lista é abri-la. O id guarda-se, e a trilha leva o nome, que
       // é o que a tela mostra por titulo.
       rol_corrente_ = std::atoi(degrau.chave.c_str());
@@ -416,6 +465,15 @@ bool Navegador::entra() {
 }
 
 bool Navegador::volta() {
+  if (listas_em_arvore_ && secao_ == Secao::Rois && lista_expandida_ != 0) {
+    const auto chave_do_pai = std::to_string(lista_expandida_);
+    lista_expandida_ = 0;
+    termo_.clear();
+    refaz_vista();
+    for (std::size_t indice_da_linha = 0; indice_da_linha < vista_.size(); ++indice_da_linha)
+      if (vista_[indice_da_linha].chave == chave_do_pai) eleito_ = indice_da_linha;
+    return true;
+  }
   switch (secao_) {
     case Secao::Faixas:
       trilha_.resize(1);
@@ -426,6 +484,7 @@ bool Navegador::volta() {
       trilha_.clear();
       secao_ = Secao::Artistas;
       break;
+    case Secao::Favoritas:
     case Secao::Rede:
     case Secao::Rois:
     case Secao::Lista:
@@ -449,6 +508,7 @@ bool Navegador::volta() {
 
 bool Navegador::vai_para(Secao alvo) {
   switch (alvo) {
+    case Secao::Favoritas:
     case Secao::Artistas:
     case Secao::Busca:
       // O topo do acervo, e a busca n'elle inteiro: sempre ha chão. A Busca
@@ -497,8 +557,9 @@ bool Navegador::vai_para_rol(int id) {
   if (nome.empty()) return false;
   rol_corrente_ = id;
   nome_corrente_ = nome;
-  trilha_ = {nome};
-  secao_ = Secao::NoRol;
+  trilha_ = listas_em_arvore_ ? std::vector<std::string>{} : std::vector<std::string>{nome};
+  secao_ = listas_em_arvore_ ? Secao::Rois : Secao::NoRol;
+  if (listas_em_arvore_) lista_expandida_ = id;
   termo_.clear();
   eleito_ = 0;
   refaz_vista();

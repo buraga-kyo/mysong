@@ -22,6 +22,7 @@
 #pragma once
 
 #include "nucleo/separacao.hpp"
+#include "nucleo/equalizador.hpp"
 #include <functional>
 #include <optional>
 #include <string>
@@ -107,6 +108,7 @@ class Motor {
   virtual bool retomar() = 0;
   virtual bool buscar(double segundos) = 0;
   virtual bool volume(int porcento) = 0;
+  virtual bool equalizar(const GanhosDoEqualizador&) { return false; }
   virtual bool mistura(const ArquivosDasPartes&, const VolumesDasPartes&) { return false; }
   virtual bool original() { return true; }
 
@@ -147,6 +149,7 @@ class MotorMpv final : public Motor {
   bool retomar() override;
   bool buscar(double segundos) override;
   bool volume(int porcento) override;
+  bool equalizar(const GanhosDoEqualizador& ganhos) override;
   bool mistura(const ArquivosDasPartes&, const VolumesDasPartes&) override;
   bool original() override;
 
@@ -174,6 +177,7 @@ class MotorMpv final : public Motor {
   double posicao_ = 0.0;
   double duracao_ = 0.0;
   bool fim_natural_ = false;
+  bool equalizador_aplicado_ = false;
 };
 
 }  // namespace mysong::nucleo

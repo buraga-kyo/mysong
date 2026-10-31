@@ -220,3 +220,22 @@ target_sources(mysong_testes PRIVATE prova_escutas.cpp)
 target_sources(mysong_testes PRIVATE prova_separacao.cpp)
 
 target_sources(mysong_testes PRIVATE prova_acertos.cpp)
+
+# Pedidos concorrentes e encerramento da busca, sem terminal nem rede.
+target_sources(mysong_testes PRIVATE prova_trabalhador_da_busca.cpp)
+
+# Vida do trabalhador do catalogo, respostas antigas e cancelamento sem rede.
+target_sources(mysong_testes PRIVATE prova_trabalhador_do_catalogo.cpp)
+
+# Conducção independente do terminal e intenções partilhadas entre entradas.
+target_sources(mysong_testes PRIVATE prova_conducao_da_aplicacao.cpp prova_acoes_de_reproducao.cpp)
+
+# Prioridades de reprodução, retorno ao percurso, revisão e controles da tela.
+target_sources(mysong_testes PRIVATE prova_prioridades.cpp)
+
+# Retomada sem som, estado completo do percurso e arquivo atomico da sessão.
+target_sources(mysong_testes PRIVATE prova_sessao.cpp)
+
+# Modos, equalização, favoritas transaccionaes e paleta sem terminal nem rede.
+target_sources(mysong_testes PRIVATE prova_recursos_musicais.cpp)
+target_sources(mysong_testes PRIVATE prova_carregamento.cpp)

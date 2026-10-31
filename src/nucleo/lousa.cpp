@@ -264,6 +264,7 @@ Lousa::Lousa(ModoDaLousa modo) noexcept
     return;
   }
   vivo_ = true;
+  ++geracao_do_processo_;
   recuperavel_ = true;
   // O PRIMEIRO fica: `store` deixaria uma segunda lousa roubar a rede do
   // atexit da primeira. A regra é uma por processo, e o punho não a impõe.
@@ -329,6 +330,7 @@ bool Lousa::recupera() noexcept {
   if (filho_ < 0) return false;
   o_filho.store(filho_);
   vivo_ = true;
+  ++geracao_do_processo_;
   escoadouro_.reinicia();
   return true;
 }

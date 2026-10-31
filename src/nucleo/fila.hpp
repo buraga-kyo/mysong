@@ -21,6 +21,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
@@ -45,8 +48,25 @@ inline std::string_view nome_da_repeticao(Repeticao modo) noexcept {
   return "nenhuma";
 }
 
+// O RETRACTO INTEIRO DO PERCURSO. A posição do sorteio é derivada do indice,
+// nunca sorteada ao restaurar. Origem e prioridades pertencem á mesma lista.
+// Não ha disco aqui: o arquivo da sessão é responsabilidade da applicação.
+struct EstadoDaFila {
+  std::vector<std::string> faixas;
+  std::size_t indice = 0;
+  bool embaralhado = false;
+  Repeticao repeticao = Repeticao::Nenhuma;
+  std::vector<std::size_t> ordem;
+  std::vector<std::size_t> prioridades;
+  std::optional<std::size_t> origem;
+};
+bool estado_da_fila_valido(const EstadoDaFila& estado);
+
 class Fila {
  public:
+  EstadoDaFila estado() const;
+  // Valida tudo antes de mudar qualquer assento. Falso conserva a fila antiga.
+  bool restaura(EstadoDaFila estado);
   // Junta ao fim, preservando a ordem de chegada.
   void junta(std::string caminho);
   void muda_caminho(std::string_view anterior, const std::string& novo);
@@ -63,6 +83,19 @@ class Fila {
   std::string_view corrente() const noexcept;
 
   bool proxima() noexcept;
+  // Fim natural respeita repetir uma, salvo pedido explicito de prioridade.
+  bool avanca_apos_fim() noexcept;
+
+  // TRACTADO DO TOCAR A SEGUIR.
+  // As prioridades apontam para assentos da lista, sem a reordenar. O primeiro
+  // desvio guarda a origem; esgotados os pedidos, o percurso segue d'essa origem.
+  // Uma faixa pode voltar no percurso normal: prioridade não a apaga do album.
+  bool poe_na_prioridade(std::size_t indice_da_faixa);
+  bool retira_da_prioridade(std::size_t indice_do_pedido, std::uint64_t revisao_esperada);
+  bool limpa_prioridades(std::uint64_t revisao_esperada);
+  const std::deque<std::size_t>& prioridades() const noexcept { return prioridades_; }
+  std::uint64_t revisao_das_prioridades() const noexcept { return revisao_das_prioridades_; }
+  bool tocando_prioridade() const noexcept { return origem_do_percurso_.has_value(); }
   bool anterior() noexcept;
   bool ir_para(std::size_t alvo) noexcept;
   void reinicia_percurso() noexcept;
@@ -76,11 +109,8 @@ class Fila {
   // ── OS DOUS MODOS (issue #62), e são INDEPENDENTES: um sorteia a ordem, o
   // outro governa o que succede na borda.
   //
-  // NÃO SOBREVIVEM AO FECHAR O PROGRAMA, e é decisão declarada, não esquecimento:
-  // arquivo de estado algum se lê nem se escreve, aqui ou em logar nenhum, e o
-  // tocador aberto de novo nasce com os dous desligados. Quem vier accrescentar
-  // persistencia ha de a pedir ao usuario primeiro; a issue #67 traz configuração
-  // de LEITURA APENAS, e ella não guarda modo de reprodução.
+  // A fila por si não lê nem grava disco. A applicação pode conservar estes
+  // modos junto do percurso em EstadoDaFila e restaurá-los sem re-sortear.
   //
   // O EMBARALHAR é PERMUTAÇÃO QUE ESGOTA. Ao ligar, sorteia-se UMA ordem de
   // toda a fila, com a faixa corrente no PRINCIPIO d'ella, e anda-se por essa
@@ -98,6 +128,12 @@ class Fila {
   Repeticao repeticao() const noexcept;
 
  private:
+  bool avanca(bool fim_natural) noexcept;
+  bool avanca_no_percurso() noexcept;
+  void sincroniza_passo() noexcept;
+  std::deque<std::size_t> prioridades_;
+  std::optional<std::size_t> origem_do_percurso_;
+  std::uint64_t revisao_das_prioridades_ = 0;
   std::vector<std::string> faixas_;
   std::size_t indice_ = 0;
   bool embaralhado_ = false;

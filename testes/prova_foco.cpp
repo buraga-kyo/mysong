@@ -2,7 +2,7 @@
 //   PROVA DO FOCO, testes/prova_foco.cpp
 // ══════════════════════════════════════════════════════════════════════════
 // A taboada das setas (issue #107) sobre uma geometria FIXA: as caixas são as
-// da tela d'elle, de 167 por 67, escriptas á mão. Prova-se cada seta de cada
+// da tela d'elle, de 185 por 67, escriptas á mão. Prova-se cada seta de cada
 // peça, inclusive a que não tem candidata; que o Enter aperta o MESMO gesto
 // que o clique; e, em écran de papel, que a peça com foco accende.
 // ══════════════════════════════════════════════════════════════════════════
@@ -29,7 +29,7 @@ using tui::Focavel;
 
 namespace {
 
-// A TELA D'ELLE, de 167 por 67, em caixas escriptas á mão. As da fita são as
+// A TELA D'ELLE, de 185 por 67, em caixas escriptas á mão. As da fita são as
 // que a prova da linha já afere cella a cella, com a fita no PÉ (issue #125):
 // duas fileiras, a 64 e a 65, e o grupo das abas a principiar na collunha 64.
 // As do corpo sahem da sala: pauta de 83 collunhas á esquerda, painel de 83 á
@@ -38,7 +38,7 @@ tui::CaixasDaTela tela_d_elle() {
   tui::CaixasDaTela caixas;
   tui::CaixasDoCabecalho& pe = caixas.cabecalho;
   // A ordem d'elle (issue #134): as abas, os botões, o meio (a onda, que é o
-  // trilho), e a ponta direita. As collunhas são as da fita pintada em 167.
+  // trilho), e a ponta direita. As collunhas são as da fita pintada em 185.
   pe.aba_mysong = {0, 10, 64, 65};
   pe.aba_playlists = {12, 24, 64, 65};
   pe.aba_download = {26, 37, 64, 65};
@@ -218,7 +218,7 @@ TEST_CASE("o Enter na peça com foco desagua no gesto do clique") {
   CHECK(gesto(Focavel::AbaPlaylists) == tui::Gesto::VaiParaAba);
   CHECK(tui::gesto_do_alvo(tui::alvo_do_foco(Focavel::AbaPlaylists),
                            ftxui::Mouse::Left, ftxui::Mouse::Pressed, estado)
-            .indice == 1);
+            .indice == 2);
   CHECK(gesto(Focavel::AbaDownload) == tui::Gesto::VaiParaAba);
   CHECK(gesto(Focavel::Tocar) == tui::Gesto::PausaOuRetoma);
   CHECK(gesto(Focavel::Capa) == tui::Gesto::PausaOuRetoma);
@@ -238,16 +238,16 @@ TEST_CASE("o segmento com foco accende em glow_core com texto panel") {
   const struct {
     Focavel peca;
     int collunha;
-  } onde[10] = {{Focavel::AbaMySong, 2},    {Focavel::AbaPlaylists, 18},
-                {Focavel::AbaDownload, 32}, {Focavel::Tocar, 44},
-                {Focavel::Anterior, 48},    {Focavel::Seguinte, 52},
-                {Focavel::Volume, 125},     {Focavel::Embaralhar, 134},
-                {Focavel::Repetir, 149},    {Focavel::Ajuda, 162}};
+  } onde[10] = {{Focavel::AbaMySong, 2},    {Focavel::AbaPlaylists, 36},
+                {Focavel::AbaDownload, 50}, {Focavel::Tocar, 62},
+                {Focavel::Anterior, 66},    {Focavel::Seguinte, 70},
+                {Focavel::Volume, 143},     {Focavel::Embaralhar, 152},
+                {Focavel::Repetir, 167},    {Focavel::Ajuda, 180}};
   for (const auto& qual : onde) {
     const ftxui::Screen tela =
-        papel(tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 167,
+        papel(tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 185,
                                          nullptr, qual.peca),
-              167);
+              185);
     const ftxui::Pixel& cella = tela.PixelAt(qual.collunha, 0);
     CHECK(cella.background_color == cor(tk::glow_core));
     CHECK(cella.foreground_color == cor(tk::panel));
@@ -256,16 +256,16 @@ TEST_CASE("o segmento com foco accende em glow_core com texto panel") {
 
 TEST_CASE("o foco na aba corrente ganha da corrente, e as visinhas não mudam") {
   const ftxui::Screen tela =
-      papel(tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 167,
+      papel(tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 185,
                                        nullptr, Focavel::AbaMySong),
-            167);
+            185);
   // A aba é a corrente E tem o foco: pinta-se de FOCO. Quem anda com as setas
   // ha de ver onde a mão está, e onde se ESTÁ di-lo tambem a chapa da pauta.
   CHECK(tela.PixelAt(2, 0).background_color == cor(tk::glow_core));
   // As outras duas ficam no repouso do chrome, e os botões no panel_hi: o foco
   // accende UMA peça, e nunca a linha toda.
-  CHECK(tela.PixelAt(18, 0).background_color == cor(tk::raised));
-  CHECK(tela.PixelAt(44, 0).background_color == cor(tk::panel_hi));
+  CHECK(tela.PixelAt(36, 0).background_color == cor(tk::raised));
+  CHECK(tela.PixelAt(62, 0).background_color == cor(tk::panel_hi));
   // E o estado da aba di-lo sem se pintar cousa alguma: é por este enum que a
   // irmã do letreiro (issue #108) escolhe a chapa em XIROD.
   CHECK(tui::estado_da_aba(tui::Aba::MySong, tui::Aba::MySong,
@@ -291,7 +291,7 @@ TEST_CASE("a aba com foco governa tambem a chapa em XIROD que a cobre") {
   const std::vector<tui::ChapaDaAba> com = tui::ordens_das_chapas(
       caixas.cabecalho, tui::Aba::MySong, true, true,
       focada ? &*focada : nullptr);
-  REQUIRE(com.size() == 3);
+  REQUIRE(com.size() == 4);
   CHECK(com[0].estado == tui::EstadoDaAba::ComFoco);
   CHECK(com[0].poe);
   CHECK(tui::pedido_da_chapa(com[0]).fundo == std::string(tk::glow_core));
@@ -307,16 +307,16 @@ TEST_CASE("o meio da fita com foco accende o andado, e o que falta fica quieto")
   tui::Retracto meio = tocando();
   meio.posicao = 94.5;  // metade de 189: metade das 55 collunhas do meio
   const ftxui::Screen quieto =
-      papel(tui::elemento_do_cabecalho(meio, tui::Aba::MySong, {}, 167), 167);
+      papel(tui::elemento_do_cabecalho(meio, tui::Aba::MySong, {}, 185), 185);
   const ftxui::Screen aceso =
-      papel(tui::elemento_do_cabecalho(meio, tui::Aba::MySong, {}, 167, nullptr,
+      papel(tui::elemento_do_cabecalho(meio, tui::Aba::MySong, {}, 185, nullptr,
                                        Focavel::Trilho),
-            167);
-  CHECK(quieto.PixelAt(55, 0).foreground_color == cor(tk::v600));
-  CHECK(aceso.PixelAt(55, 0).foreground_color == cor(tk::glow_core));
+            185);
+  CHECK(quieto.PixelAt(73, 0).foreground_color == cor(tk::v600));
+  CHECK(aceso.PixelAt(73, 0).foreground_color == cor(tk::glow_core));
   // O que FALTA não accende: linha inteira em glow deixaria de dizer por onde
   // a faixa vae, que é o officio do trilho.
-  CHECK(aceso.PixelAt(105, 0).foreground_color == cor(tk::line_dim));
+  CHECK(aceso.PixelAt(123, 0).foreground_color == cor(tk::line_dim));
 }
 
 TEST_CASE("a capa com foco ganha orla de glow_core") {

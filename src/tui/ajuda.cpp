@@ -5,6 +5,7 @@
 // e a pintura. Nada aqui lê o mundo: nem tocador, nem banco, nem relogio.
 // ══════════════════════════════════════════════════════════════════════════
 #include "tui/ajuda.hpp"
+#include "tui/catalogo_de_comandos.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -17,69 +18,13 @@
 namespace mysong::tui {
 
 std::vector<GrupoDaAjuda> taboada_da_ajuda() {
-  return {
-      {"TOCADOR",
-       {{"espaço  F7", "pausa tocando, retoma pausado"},
-        {"n  F8", "faixa seguinte"},
-        {"p  F6", "faixa anterior"},
-        {".  ,", "busca 5 s para a frente, para trás"},
-        {"+  -", "volume, por degrau de cinco"},
-        {"F11  F10", "volume, por degrau de cinco"},
-        {"F9", "cala o som e devolve o que havia"},
-        {"z", "liga e desliga o embaralhar"},
-        {"x", "repetir: nenhuma, uma, todas"},
-        {"l", "esconde e mostra a letra"},
-        {"v", "abre a faixa em janela de vídeo"}}},
-      {"NAVEGAÇÃO",
-       {{"↑  ↓  ←  →", "anda pelo layout, de peça em peça"},
-        {"Enter  espaço", "aperta a peça com foco"},
-        {"Esc  Backspace", "volta um degrau"},
-        {"1  2  3", "vai a MY SONG, PLAYLISTS, DOWNLOAD"},
-        {"Tab  Shift+Tab", "cicla as três abas"},
-        {"o", "vista: faixas, artistas, álbuns"},
-        {"j  k", "anda na lista"},
-        {"g  G  Home  End", "ao princípio, ao fim da lista"},
-        {"/", "filtra a lista à vista"},
-        {"r", "varre o acervo outra vez"},
-        {"?  F1", "abre e fecha este HELP"},
-        {"e", "estatísticas de músicas e artistas ouvidos"},
-        {"i", "separar voz e instrumentos, ajustar a mistura"},
-        {"[  ]", "adianta ou atrasa a letra em 0,5s; salva por música"},
-        {"\\", "zera o ajuste de tempo da letra"},
-        {"q", "sai"}}},
-      {"FAIXA",
-       {{"B", "edita a pasta da biblioteca; reinicie após salvar"},
-       {"F2", "renomeia a faixa eleita e o arquivo"},
-        {"Delete", "manda a faixa à lixeira (pergunta)"},
-        {"m", "abre o menu de contexto da faixa"},
-        {"a", "junta a faixa eleita à lista alvo"},
-        {"s  S", "responde sim à pergunta do apagar"}}},
-      {"PLAYLISTS",
-       {{"P", "as listas"},
-        {"c", "cria lista (pede o nome)"},
-        {"R", "renomeia a lista"},
-        {"D", "apaga a lista (pergunta)"},
-        {"t", "retira o item eleito da lista"},
-        {"K  J", "move o item para cima, para baixo"}}},
-      {"DOWNLOAD",
-       {{"s", "busca na rede; Enter baixa o achado"},
-        {"f", "fonte: YouTube, YT Music, Spotify"},
-        {"A", "trava ou destrava as animações"},
-        {"b", "baixa faixa ou playlist por URL"},
-        {"I", "lê uma playlist pública do Spotify"},
-        {"T", "baixa todas as faixas da lista lida"},
-        {"P", "para o download mostrado no painel"},
-        {"R", "recomeça download parado ou com erro"},
-        {"C", "limpa downloads concluídos, parados e falhos"},
-        {"V", "vê o próximo download"}}},
-      {"RATO",
-       {{"clique", "aba, faixa, botões: o que dizem"},
-        {"clique", "na onda busca; na capa pausa"},
-        {"direito", "menu de contexto da faixa"},
-        {"roda", "anda três linhas na pauta"},
-        {"roda na letra", "rola o texto quando não há sincronização"},
-        {"arrastar", "pega a faixa e larga onde ela vai"}}},
-  };
+  std::vector<GrupoDaAjuda> grupos;
+  for (const auto& comando : catalogo_de_comandos()) {
+    if (grupos.empty() || grupos.back().nome != comando.grupo)
+      grupos.push_back({comando.grupo, {}});
+    grupos.back().linhas.push_back({comando.atalho, comando.descricao});
+  }
+  return grupos;
 }
 
 std::string rotulo_da_tecla(const ftxui::Event& tecla) {

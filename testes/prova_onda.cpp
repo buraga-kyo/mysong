@@ -475,3 +475,37 @@ TEST_CASE("com um mp3 de verdade, a onda nasce em cache e dispensa o ffmpeg") {
       papel(tui::elemento_da_onda(segunda.pontos, 19.0, 189.0, 80, false), 80);
   std::ofstream(std::filesystem::path(posto) / "onda-80.cru") << tela.ToString();
 }
+
+TEST_CASE("a linha do tempo repousa na base e deixa o espectro visivel por tras") {
+  ftxui::Box caixa;
+  const auto cor_do_espectro = ftxui::Color::RGB(22, 33, 44);
+  auto espectro = ftxui::filler() | ftxui::bgcolor(cor_do_espectro) |
+      ftxui::size(ftxui::WIDTH, ftxui::EQUAL, 40) |
+      ftxui::size(ftxui::HEIGHT, ftxui::EQUAL, 8);
+  auto tela = ftxui::Screen::Create(ftxui::Dimension::Fixed(40), ftxui::Dimension::Fixed(8));
+  ftxui::Render(tela, mysong::tui::progresso_sobre_o_espectro(
+      espectro, {}, 30, 120, 40, false, &caixa));
+  CHECK(caixa.y_min == 7);
+  CHECK(caixa.y_max == 7);
+  CHECK(caixa.x_min == 0);
+  CHECK(caixa.x_max == 39);
+  CHECK(tela.PixelAt(5, 7).background_color == cor_do_espectro);
+  CHECK(tela.PixelAt(5, 2).background_color == cor_do_espectro);
+  CHECK(tela.PixelAt(0, 7).character == "━");
+  CHECK(tela.PixelAt(3, 7).character == "━");
+}
+
+TEST_CASE("a onda conserva a cor das barras cheias em vez de recortar um fundo preto") {
+  const auto tinta_da_barra = ftxui::Color::RGB(150, 70, 220);
+  auto espectro = ftxui::vbox({ftxui::text("████"), ftxui::text("████")}) |
+      ftxui::color(tinta_da_barra);
+  auto tela = ftxui::Screen::Create(ftxui::Dimension::Fixed(4), ftxui::Dimension::Fixed(2));
+  ftxui::Box caixa;
+  ftxui::Render(tela, mysong::tui::progresso_sobre_o_espectro(
+      espectro, {0.25f}, 20, 60, 4, false, &caixa));
+  CHECK(caixa.y_min == 1);
+  CHECK(tela.PixelAt(0, 0).character == "█");
+  CHECK(tela.PixelAt(0, 1).background_color == tinta_da_barra);
+  CHECK(tela.PixelAt(3, 1).background_color == tinta_da_barra);
+  CHECK(tela.PixelAt(0, 1).character != "█");
+}

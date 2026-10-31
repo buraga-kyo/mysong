@@ -33,7 +33,7 @@ namespace mysong::tui {
 // Peça que não responde ao clique não ha de prender o foco pelo caminho.
 enum class Focavel {
   Pauta,
-  AbaMySong, AbaPlaylists, AbaDownload,
+  AbaMySong, AbaFavoritas, AbaPlaylists, AbaDownload,
   Tocar, Anterior, Seguinte,
   Volume, Embaralhar, Repetir, Anima,
   // O HELP (issue #133): o segmento da ponta direita da fita, que abre a

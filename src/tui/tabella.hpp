@@ -15,6 +15,7 @@
 //                   alguma, que é o que um laço a vinte quadros por segundo pede.
 // ══════════════════════════════════════════════════════════════════════════
 #pragma once
+#include <unordered_set>
 
 #include <cstddef>
 #include <string>
@@ -37,7 +38,7 @@ inline constexpr std::size_t LARGURA_DA_MINIATURA = 8;
 inline bool secao_de_faixas(Secao secao) noexcept {
   return secao == Secao::Busca || secao == Secao::Faixas ||
          secao == Secao::NoRol || secao == Secao::Lista ||
-         secao == Secao::Rede;
+         secao == Secao::Rede || secao == Secao::Favoritas;
 }
 
 // apara_collunhas, a cadeia em EXACTAMENTE `collunhas` cellas do terminal: o
@@ -159,7 +160,10 @@ ftxui::Element elemento_da_tabella(const Navegador& navegador,
                                    const Arrasto* arrasto = nullptr,
                                    bool estilo_spotify = false,
                                    nucleo::Galeria* galeria = nullptr,
-                                   const std::vector<std::size_t>* capas_em_imagem = nullptr);
+                                   const std::vector<std::size_t>* capas_em_imagem = nullptr,
+                                   const std::unordered_set<std::string>* favoritas = nullptr,
+                                   std::vector<ftxui::Box>* raios = nullptr,
+                                   bool redimensionando = false, std::size_t passo_do_carregamento = 0);
 
 // A LETRA no painel (issue #15). Mostra a linha corrente em destaque, com as
 // vizinhas apagadas em volta: `altura` linhas ao todo, e a corrente no meio d'ellas.

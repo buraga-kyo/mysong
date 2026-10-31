@@ -101,7 +101,7 @@ class Fita {
   explicit Fita(Sentido sentido = Sentido::Dextra, bool cauda = true);
   Fita& junta(Segmento segmento);
   std::vector<Pedaco> compor() const;
-  std::size_t largura_exigida() const;  // em CODEPOINTS, não em collunas
+  std::size_t largura_exigida() const;  // em cellas do terminal, como o pintor
   const std::vector<Segmento>& segmentos() const noexcept { return segmentos_; }
  private:
   std::vector<Segmento> segmentos_;

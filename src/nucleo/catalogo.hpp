@@ -69,7 +69,8 @@ Catalogo le_catalogo(std::string_view corpo);
 // ── E AGORA O QUE TOCA O MUNDO ──────────────────────────────────────────────
 
 // busca_catalogo, pede a pagina de embutir e lê-a. Falso quando a rede não
-// respondeu, ou quando a URL não tras identificador algum.
+// respondeu, quando a URL não tras identificador algum, ou quando o contexto
+// corrente de cancelamento pede interrupção. Nesse caso não publica catalogo.
 bool busca_catalogo(std::string_view crua, Catalogo* catalogo);
 
 }  // namespace mysong::nucleo

@@ -39,8 +39,9 @@ Alvo alvo_do_ponto(const CaixasDaTela& caixas, int x, int y) noexcept {
   // a tela se lê, do alto para baixo, que é o que torna a lista revisavel.
   const CaixasDoCabecalho& alto = caixas.cabecalho;
   if (alto.aba_mysong.Contain(x, y)) return {Peca::Aba, 0, 0.0};
-  if (alto.aba_playlists.Contain(x, y)) return {Peca::Aba, 1, 0.0};
-  if (alto.aba_download.Contain(x, y)) return {Peca::Aba, 2, 0.0};
+  if (alto.aba_favoritas.Contain(x, y)) return {Peca::Aba, 1, 0.0};
+  if (alto.aba_playlists.Contain(x, y)) return {Peca::Aba, 2, 0.0};
+  if (alto.aba_download.Contain(x, y)) return {Peca::Aba, 3, 0.0};
   if (alto.botao_tocar.Contain(x, y)) return {Peca::Pausa, 0, 0.0};
   if (alto.botao_anterior.Contain(x, y)) return {Peca::Anterior, 0, 0.0};
   if (alto.botao_seguinte.Contain(x, y)) return {Peca::Proxima, 0, 0.0};

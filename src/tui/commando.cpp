@@ -39,6 +39,13 @@ Ordem ordem_da_tecla(const ftxui::Event& tecla, const Retracto& retracto,
   // A GUARDA DO MODO vem PRIMEIRO, antes de toda comparação: assim não ha tecla
   // alguma que se lhe escape por estar declarada acima d'ella.
   if (digitando) return {Verbo::Nada, 0.0};
+  if (tecla == ftxui::Event::F4) return {Verbo::AbreVisualizacoes};
+  if (tecla == ftxui::Event::F5) return {Verbo::AbreEqualizador};
+  if (tecla == ftxui::Event::F12) return {Verbo::AbreFavoritas};
+  if (tecla == ftxui::Event::Character('*')) return {Verbo::AlternaFavorita};
+  if (tecla == ftxui::Event::CtrlK) return {Verbo::AbrePaleta};
+  if (tecla == ftxui::Event::Character('u')) return {Verbo::TocarASeguir, 0.0};
+  if (tecla == ftxui::Event::Character('U')) return {Verbo::AbrePrioridades, 0.0};
 
   // O espaço alterna segundo o ESTADO, e não segundo uma lembrança propria: a
   // tela não guarda estado em duplicata, donde não ha como ella e o motor

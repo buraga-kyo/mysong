@@ -48,6 +48,32 @@ Para escolher a pasta de músicas:
 
 Para ver a lista de comandos, aperte `?` dentro do programa.
 
+`F4` escolhe entre barras, espelho, pontos e pulso. `F5` abre o equalizador de
+dez bandas, com curvas prontas e ajustes por banda. `*` marca a faixa local
+como favorita; `F12` abre a colecção persistente. `Ctrl+K` pesquisa commandos
+pelo nome e os executa pelo mesmo caminho dos atalhos. Leia o
+[tractado dos recursos musicaes](docs/recursos-musicais.md).
+
+Para escolher o que toca depois, use `u` sobre uma faixa local. `U` abre a fila
+**Tocar a seguir**: setas escolhem o pedido, `Delete` o retira e `C` limpa os
+pendentes. As prioridades tocam na ordem pedida e depois devolvem o percurso do
+álbum, sem desligar repetição ou embaralhamento. As regras estão no
+[tractado do tocar a seguir](docs/tocar-a-seguir.md).
+
+Ao fechar normalmente, a reprodução fica guardada. Abrir sem faixas na linha
+de commando recupera lista, posição, modos e prioridades **pausados**; espaço
+retoma. Para desabilitar, use `retomar_sessao = nao` no arquivo de ajustes.
+Leia as regras de arquivos ausentes e gravação no
+[tractado da retomada](docs/retomada-de-sessao.md).
+
+Com uma janella de video aberta, pausa, retomada, busca e volume enviados pelo
+socket ou pelo MPRIS governam o video, como os controles da interface. Próxima,
+anterior, modos e mudo continuam pertencendo ao tocador de audio. Os metadados
+e retratos publicados pelos controles remotos continuam sendo os do audio.
+
+A divisão entre applicação, trabalhadores, relogios e acções está no
+[tractado da conducção dos serviços](docs/conducao_dos_servicos.md).
+
 [Licença CC BY 4.0](LICENSE)
 
 ## Plano artístico
@@ -612,3 +638,9 @@ Você não precisa mais disso
 Você deveria realmente reconsiderar
 
 ```
+
+O raio clicável, a aba **⚡ IN LONE WITH**, as playlists expansíveis e a onda
+na base do espectro estão descritos em [layout da lista](docs/layout-da-lista.md).
+
+O menu preserva as capas e o redimensionamento mostra uma animação ASCII;
+veja [loading e imagens](docs/loading-e-imagens.md).

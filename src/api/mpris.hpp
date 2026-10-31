@@ -22,13 +22,16 @@
 
 #include "nucleo/tocador.hpp"
 
+namespace mysong::aplicacao { class AcoesDeReproducao; }
+
 namespace mysong::api {
 
 // A CASA DO MPRIS. Ergue-se, e depois pulsa-se: como o resto d'esta obra, quem chama
 // é dono do seu relogio, e nada aqui abre fio proprio.
 class CasaDoMpris {
  public:
-  explicit CasaDoMpris(nucleo::Tocador& tocador);
+  explicit CasaDoMpris(nucleo::Tocador& tocador,
+                        aplicacao::AcoesDeReproducao* acoes = nullptr);
   ~CasaDoMpris();
 
   CasaDoMpris(const CasaDoMpris&) = delete;

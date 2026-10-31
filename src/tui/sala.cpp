@@ -148,6 +148,7 @@ Especie especie_da_secao(Secao secao) {
     case Secao::Albuns: return Especie::Albuns;
     case Secao::Rois: return Especie::Listas;
     case Secao::Rede: return Especie::Achados;
+    case Secao::Favoritas:
     case Secao::Faixas:
     case Secao::Busca:
     case Secao::NoRol:
@@ -172,6 +173,7 @@ std::string onde_da_chapa(Secao secao, const std::vector<std::string>& trilha,
     case Secao::Busca: dito = "MY SONG"; break;
     case Secao::Rois:
     case Secao::NoRol: dito = "PLAYLISTS"; break;
+    case Secao::Favoritas: dito = "⚡ IN LONE WITH"; break;
     case Secao::Rede: dito = "DOWNLOAD"; break;
     case Secao::Lista:
       dito = "DOWNLOAD \u25b8 SPOTIFY";

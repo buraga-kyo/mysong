@@ -15,11 +15,13 @@
 #include <algorithm>
 #include <string>
 #include <utility>
+#include <unordered_set>
 #include <vector>
 
 #include <ftxui/screen/string.hpp>
 
 #include "tui/rato.hpp"
+#include "tui/carregamento.hpp"
 #include "tui/tokens.hpp"
 #include "tui/transporte.hpp"
 
@@ -134,6 +136,7 @@ Medidas medidas_da_pauta(std::size_t largura, bool ha_autor, bool pela_conta) {
 
 std::string conselho_do_vazio(Secao secao, bool ha_termo) {
   switch (secao) {
+    case Secao::Favoritas: return "marque suas músicas no raio ⚡ ou com *";
     case Secao::Rois: return "lista alguma ainda (c cria uma)";
     case Secao::NoRol: return "lista vazia (elege uma faixa e tecla a)";
     case Secao::Rede: return "nada achado (s pergunta outra vez)";
@@ -203,10 +206,10 @@ ftxui::Element elemento_da_linha(const std::vector<PedacoDaPauta>& pedacos,
 ftxui::Element elemento_da_faixa(const Linha& linha, const Medidas& medidas,
                                  int maior, bool eleita, bool soa,
                                  std::size_t largura,
-                                 const nucleo::CapaPintada* capa, bool reserva_imagem) {
+                                 const nucleo::CapaPintada* capa, bool reserva_imagem, bool carregando, std::size_t passo) {
   const std::size_t largura_da_capa = LARGURA_DA_MINIATURA + 1;
   const std::size_t largura_do_texto =
-      largura > largura_da_capa + 1 ? largura - largura_da_capa - 1 : largura;
+      largura > largura_da_capa ? largura - largura_da_capa : largura;
   const std::size_t largura_real = largura_do_texto;
   ftxui::Element titulo = elemento_da_linha(
       pedacos_da_linha(linha, medidas, maior, soa), eleita, soa, largura_real);
@@ -220,11 +223,20 @@ ftxui::Element elemento_da_faixa(const Linha& linha, const Medidas& medidas,
     baixo = std::move(baixo) |
             ftxui::bgcolor(ftxui::Color::RGB(fundo.r, fundo.g, fundo.b));
   }
-  ftxui::Element texto = ftxui::vbox({std::move(titulo), std::move(baixo)});
+  // A TERCEIRA fileira já pertencia á faixa, mas ficava em branco. A régua
+  // fina separa uma musica da seguinte sem gastar outra linha nem repetir
+  // informação: titulo e artista continuam com os seus logares inteiros.
+  std::string traco_entre_faixas = "  ";
+  for (std::size_t indice_da_coluna = 2; indice_da_coluna < largura_real; ++indice_da_coluna)
+    traco_entre_faixas += "─";
+  auto separador = pinta(apara_collunhas(traco_entre_faixas, largura_real),
+                        eleita ? tokens::v200 : tokens::line_dim);
+  ftxui::Element texto = ftxui::vbox({std::move(titulo), std::move(baixo), std::move(separador)});
   static const nucleo::CapaPintada nenhuma;
   const nucleo::CapaPintada& imagem = capa == nullptr ? nenhuma : *capa;
   ftxui::Element miniatura =
-      (reserva_imagem ? ftxui::text(std::string(LARGURA_DA_MINIATURA, ' ')) |
+      (carregando ? elemento_do_carregamento(LARGURA_DA_MINIATURA, ALTURA_DA_FAIXA, passo)
+                     : reserva_imagem ? ftxui::text(std::string(LARGURA_DA_MINIATURA, ' ')) |
                            ftxui::size(ftxui::HEIGHT, ftxui::EQUAL, static_cast<int>(ALTURA_DA_FAIXA))
                      : elemento_da_capa(imagem, LARGURA_DA_MINIATURA, ALTURA_DA_FAIXA)) |
       ftxui::size(ftxui::WIDTH, ftxui::EQUAL, static_cast<int>(LARGURA_DA_MINIATURA));
@@ -332,11 +344,15 @@ ftxui::Element elemento_da_tabella(const Navegador& navegador,
                                    const Arrasto* arrasto,
                                    bool estilo_spotify,
                                    nucleo::Galeria* galeria,
-                                   const std::vector<std::size_t>* capas_em_imagem) {
+                                   const std::vector<std::size_t>* capas_em_imagem,
+                                   const std::unordered_set<std::string>* favoritas,
+                                   std::vector<ftxui::Box>* raios,
+                                   bool redimensionando, std::size_t passo_do_carregamento) {
   // Limpa-se á entrada, e não sómente nos ramos que pintam linhas: sahida
   // antecipada que deixasse as caixas do quadro anterior faria o clique
   // acertar linhas que já não estão na tela.
   if (caixas != nullptr) caixas->clear();
+  if (raios != nullptr) raios->clear();
   if (altura == 0 || largura == 0) return ftxui::text("");
   const std::vector<Linha>& vista = navegador.vista();
   // A pauta VAZIA fica VAZIA: o conselho sobe á chapa. O cinge da largura fica,
@@ -345,6 +361,13 @@ ftxui::Element elemento_da_tabella(const Navegador& navegador,
     return ftxui::emptyElement() |
            ftxui::size(ftxui::WIDTH, ftxui::EQUAL, static_cast<int>(largura));
 
+  // O RAIO tem tres cellas suas. A faixa inteira conserva a caixa de selecção,
+  // mas a estrella electrica recebe caixa propria: marcar não manda tocar.
+  // O retracto vem pronto da janella; pintar não consulta o banco por musica.
+  const std::size_t largura_inteira = largura;
+  const bool com_raios = favoritas != nullptr && largura >= 12 &&
+      (secao_de_faixas(navegador.secao()) || navegador.secao() == Secao::Rois);
+  if (com_raios) largura -= 3;
   // As columnas e a maior linha da fatia sahem d'uma conta só, que a bateria
   // interroga sem écran. A pintura d'aqui em diante é traducção, e não decisão.
   const bool em_faixas = estilo_spotify && secao_de_faixas(navegador.secao());
@@ -360,7 +383,7 @@ ftxui::Element elemento_da_tabella(const Navegador& navegador,
                             navegador.secao() == Secao::Rois;
     const std::size_t largura_da_capa = LARGURA_DA_MINIATURA + 1;
     const std::size_t largura_do_texto =
-        largura > largura_da_capa + 1 ? largura - largura_da_capa - 1 : largura;
+        largura > largura_da_capa ? largura - largura_da_capa : largura;
     medidas = medidas_da_pauta(largura_do_texto, false, pela_conta);
   }
 
@@ -374,9 +397,19 @@ ftxui::Element elemento_da_tabella(const Navegador& navegador,
   if (caixas != nullptr)
     caixas->assign(fim_da_fatia > primeira ? fim_da_fatia - primeira : 0,
                    caixa_por_pintar());
-  for (std::size_t i = primeira; i < fim_da_fatia; ++i) {
-    const Linha& linha = vista[i];
-    const bool eleita = i == navegador.eleito();
+  if (raios != nullptr) raios->assign(fim_da_fatia > primeira ? fim_da_fatia - primeira : 0, caixa_por_pintar());
+  for (std::size_t indice_da_linha = primeira; indice_da_linha < fim_da_fatia; ++indice_da_linha) {
+    Linha linha = vista[indice_da_linha];
+    if (navegador.secao() == Secao::Rois) {
+      const bool outra_filha_abaixo = indice_da_linha + 1 < vista.size() &&
+          vista[indice_da_linha + 1].lista_mae == linha.lista_mae;
+      linha.texto = linha.lista_mae != 0
+          ? std::string(outra_filha_abaixo ? "    ├─ " : "    └─ ") + linha.texto
+          : std::string(linha.expandida ? "▾  " : "▸  ") + linha.texto;
+    }
+    const auto medidas_da_linha = navegador.secao() == Secao::Rois
+        ? medidas_da_pauta(largura, true, linha.lista_mae == 0) : medidas;
+    const bool eleita = indice_da_linha == navegador.eleito();
     // O que SÔA casa-se pela CHAVE, que nas secções de faixa é o caminho do
     // arquivo. Nas outras a chave é nome ou id, e ahi nada casa, que é o que se
     // quer: album algum «toca».
@@ -385,21 +418,48 @@ ftxui::Element elemento_da_tabella(const Navegador& navegador,
     // mora alli; a linha em que ella CAHIRIA veste o repouso do chrome, e é
     // esse degrau que diz ao olho onde o dedo a larga.
     const bool na_mao = arrasto != nullptr && arrasto->pegou && arrasto->andou &&
-                        i == arrasto->origem;
+                        indice_da_linha == arrasto->origem;
     const bool sob_a_mao = arrasto != nullptr && arrasto->pegou &&
-                           arrasto->andou && i == arrasto->alvo;
+                           arrasto->andou && indice_da_linha == arrasto->alvo;
     const nucleo::CapaPintada* capa = nullptr;
     const bool reserva_imagem = capas_em_imagem != nullptr &&
-        std::find(capas_em_imagem->begin(), capas_em_imagem->end(), i) != capas_em_imagem->end();
-    if (em_faixas && !reserva_imagem && galeria != nullptr && !linha.chave.empty())
-      capa = &galeria->capa(linha.chave, LARGURA_DA_MINIATURA, ALTURA_DA_FAIXA);
+        std::find(capas_em_imagem->begin(), capas_em_imagem->end(), indice_da_linha) != capas_em_imagem->end();
+    if (em_faixas && !reserva_imagem && galeria != nullptr && !linha.chave.empty()) {
+      galeria->capa(linha.chave, LARGURA_DA_MINIATURA, ALTURA_DA_FAIXA);
+      capa = galeria->consulta(linha.chave, LARGURA_DA_MINIATURA, ALTURA_DA_FAIXA);
+    }
     ftxui::Element pintada =
         em_faixas
             ? elemento_da_faixa(linha, medidas, maior, eleita && !na_mao,
-                                soa, largura, capa, reserva_imagem)
+                                soa, largura, capa, reserva_imagem,
+                                redimensionando || (galeria != nullptr && !reserva_imagem && !linha.chave.empty() && capa == nullptr),
+                                passo_do_carregamento)
             : elemento_da_linha(
-                  pedacos_da_linha(linha, medidas, maior, soa),
+                  pedacos_da_linha(linha, medidas_da_linha, maior, soa),
                   eleita && !na_mao, soa, largura);
+    if (com_raios) {
+      const bool faixa_local = navegador.secao() != Secao::Rede && navegador.secao() != Secao::Lista &&
+          (navegador.secao() != Secao::Rois || linha.lista_mae != 0);
+      const bool marcada = favoritas->count(linha.chave) != 0;
+      // O laranja é a marca persistente da favorita, mesmo com o cursor
+      // sobre ella. Eleição muda o fundo; não apaga a cor do gosto escolhido.
+      const auto tinta_do_raio = marcada ? tokens::data3 : tokens::line_dim;
+      // O glifo solido da Nerd Font obedece á tinta do terminal. O emoji
+      // U+26A1 podia vir colorido ou vazado pela fonte de substituição,
+      // mesmo quando pediamos laranja: aqui o corpo inteiro é uma só tinta.
+      auto raio = pinta(faixa_local ? " \uf0e7 " : "   ", tinta_do_raio) |
+          ftxui::size(ftxui::WIDTH, ftxui::EQUAL, 3);
+      if (faixa_local && raios != nullptr) raio = raio | ftxui::reflect((*raios)[indice_da_linha - primeira]);
+      pintada = ftxui::hbox({std::move(pintada), std::move(raio)}) |
+          ftxui::size(ftxui::WIDTH, ftxui::EQUAL, static_cast<int>(largura_inteira));
+    }
+    // O BLOCO veste a faixa inteira, inclusive a margem e o raio. Antes,
+    // só titulo e artista recebiam fundo; o cursor parecia dous retalhos.
+    if (favoritas != nullptr && eleita && !na_mao) {
+      const auto fundo_da_eleita = tokens::rgb(soa ? tokens::glow_core : tokens::v600);
+      pintada = pintada | ftxui::bold |
+          ftxui::bgcolor(ftxui::Color::RGB(fundo_da_eleita.r, fundo_da_eleita.g, fundo_da_eleita.b));
+    }
     if (na_mao) pintada = pintada | ftxui::dim;
     if (sob_a_mao) {
       const tokens::Triade cama = tokens::rgb(tokens::raised);
@@ -407,7 +467,7 @@ ftxui::Element elemento_da_tabella(const Navegador& navegador,
                 ftxui::bgcolor(ftxui::Color::RGB(cama.r, cama.g, cama.b));
     }
     if (caixas != nullptr)
-      pintada = pintada | ftxui::reflect((*caixas)[i - primeira]);
+      pintada = pintada | ftxui::reflect((*caixas)[indice_da_linha - primeira]);
     linhas.push_back(std::move(pintada));
   }
   return ftxui::vbox(std::move(linhas));

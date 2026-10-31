@@ -53,7 +53,7 @@ TEST_CASE("tecla sem officio dá ordem nenhuma") {
   // O `a` e o `P` sahiram d'esta lista na issue #10, que lhes deu officio: o `a`
   // junta á lista, e o `P` abre as listas. O `z` sahiu na issue #62, que lhe deu
   // o embaralhar. Ficam as que ainda não têm officio nenhum.
-  for (const char letra : {'w', 'y', 'N', 'Q', '1', '*'})
+  for (const char letra : {'w', 'y', 'N', 'Q', '1'})
     CHECK(tui::ordem_da_tecla(ftxui::Event::Character(letra), retracto).verbo ==
           tui::Verbo::Nada);
   CHECK(tui::ordem_da_tecla(ftxui::Event::Tab, retracto).verbo ==

@@ -21,6 +21,7 @@
 //                   e adivinhar; e a decisão de abrir depende de UM predicado
 //                   só, ha_impedimento(), que a bateria prova por dublê.
 // ══════════════════════════════════════════════════════════════════════════
+#include <utility>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -30,6 +31,8 @@
 #include <iostream>
 #include <mutex>
 #include <optional>
+#include <unordered_set>
+#include <limits>
 #include <thread>
 #include <vector>
 #include <string>
@@ -59,6 +62,7 @@
 #include "nucleo/catalogo.hpp"
 #include "nucleo/estaleiro.hpp"
 #include "tui/baixas.hpp"
+#include "tui/onda.hpp"
 #include "nucleo/aquisicao.hpp"
 #include "nucleo/fila.hpp"
 #include "nucleo/letra.hpp"
@@ -81,9 +85,15 @@
 #include "tui/novidades.hpp"
 #include "tui/miniaturas.hpp"
 #include "tui/escutas.hpp"
+#include "tui/prioridades.hpp"
+#include "tui/visualizacoes.hpp"
+#include "tui/recursos.hpp"
+#include "tui/catalogo_de_comandos.hpp"
 #include "tui/separacao.hpp"
 #include "tui/mp3.hpp"
 #include "tui/redimensionamento.hpp"
+#include "tui/apresentacao_das_imagens.hpp"
+#include "tui/carregamento.hpp"
 #include "tui/dinamica_do_espectro.hpp"
 #include "tui/estado_da_janella.hpp"
 #include "tui/espectro.hpp"
@@ -100,7 +110,11 @@
 #include "tui/tabella.hpp"
 #include "tui/tela_requisitos.hpp"
 #include "tui/transporte.hpp"
-#include "tui/orquestrador.hpp"
+#include "aplicacao/servicos.hpp"
+#include "aplicacao/busca_na_rede.hpp"
+#include "aplicacao/catalogo.hpp"
+#include "aplicacao/playlist.hpp"
+#include "aplicacao/varredura.hpp"
 #include "tui/vigilia.hpp"
 
 namespace api = mysong::api;
@@ -150,7 +164,6 @@ std::filesystem::path raiz_do_soquete() {
 
 // QUANTOS achados a busca na rede pede. Quinze: cabe n'uma tabella de terminal sem
 // rolar muito, e o `--flat-playlist` faz d'isso uma sonda de rede só.
-constexpr int ACHADOS_POR_BUSCA = 15;
 
 // assignatura_do_visivel, uma cadeia barata que resume TUDO o que a tela mostra. O fio do
 // relogio sómente pede repintura quando ella muda.
@@ -189,6 +202,7 @@ std::string assignatura_do_visivel(nucleo::Tocador& tocador,
   marca += std::to_string(agora.volume);
   marca += ':';
   marca += std::to_string(agora.tamanho);
+  marca += ":prioridades:" + std::to_string(agora.revisao_das_prioridades);
   marca += ':';
   // Os DOUS MODOS (issue #62). Sem elles aqui, teclar `z` com a musica pausada
   // mudava o modo e a fita ficava como estava até o operador carregar n'outra
@@ -269,10 +283,17 @@ std::string apaga_a_faixa(const std::string& caminho,
 std::string renomeia_a_faixa(const std::string& caminho,
                              const std::string& titulo,
                              nucleo::Biblioteca& livraria,
-                             nucleo::Roleiro& roleiro, nucleo::Tocador& tocador) {
+                             nucleo::Roleiro& roleiro, nucleo::Tocador& tocador,
+                             nucleo::GostosDoUsuario& gostos) {
   const auto resultado = nucleo::renomeia_arquivo(caminho, titulo, livraria, roleiro);
   if (!resultado.feita) return "não se renomeou: " + resultado.razao;
   tocador.muda_caminho(caminho, resultado.caminho);
+  nucleo::Faixa faixa_renomeada;
+  livraria.acha_por_caminho(resultado.caminho, faixa_renomeada);
+  faixa_renomeada.caminho = resultado.caminho;
+  faixa_renomeada.titulo = resultado.titulo;
+  if (!gostos.muda_caminho(caminho, faixa_renomeada))
+    return "Arquivo renomeado, mas não foi possível atualizar as favoritas.";
   return "agora chama-se «" + resultado.titulo + "»";
 }
 
@@ -282,45 +303,27 @@ std::string renomeia_a_faixa(const std::string& caminho,
 // que pausa, retoma, busca e muda de volume: o motor de audio está calado, e mandar
 // a ordem a quem está calado seria a tecla não fazer nada. Sem janella, vae ao
 // motor, que é o caminho de sempre.
-void cumprir(const tui::Ordem& ordem, nucleo::Tocador& tocador,
-             nucleo::Projector& projector, std::atomic<bool>& sahir,
+void cumprir(const tui::Ordem& ordem, mysong::aplicacao::AcoesDeReproducao& acoes, std::atomic<bool>& sahir,
              tui::Vigilia& vigilia) {
-  const bool na_janella = projector.rodando();
   switch (ordem.verbo) {
     case tui::Verbo::Nada: break;
-    case tui::Verbo::Pausar:
-      if (na_janella) projector.pausar();
-      else tocador.pausar();
-      break;
-    case tui::Verbo::Retomar:
-      if (na_janella) projector.retomar();
-      else tocador.retomar();
-      break;
-    case tui::Verbo::Proxima: tocador.proxima(); break;
-    case tui::Verbo::Anterior: tocador.anterior(); break;
-    case tui::Verbo::Buscar:
-      if (na_janella) {
-        if (ordem.relativo) projector.buscar_relativo(ordem.alvo);
-        else projector.buscar(ordem.alvo);
-      } else {
-        tocador.buscar(ordem.alvo);
-      }
-      break;
-    case tui::Verbo::Volume:
-      if (na_janella) projector.volume(static_cast<int>(ordem.alvo));
-      else tocador.volume(static_cast<int>(ordem.alvo));
-      break;
+    case tui::Verbo::Pausar: acoes.pausar(); break;
+    case tui::Verbo::Retomar: acoes.retomar(); break;
+    case tui::Verbo::Proxima: acoes.proxima(); break;
+    case tui::Verbo::Anterior: acoes.anterior(); break;
+    case tui::Verbo::Buscar: acoes.buscar(ordem.alvo, ordem.relativo); break;
+    case tui::Verbo::Volume: acoes.volume(static_cast<int>(ordem.alvo)); break;
     case tui::Verbo::Sahir: sahir.store(true); break;
     // Os DOUS MODOS (issue #62). Alternar e ciclar são punhos do tocador, e não
     // «ler o retracto e depois escrever»: entre a leitura e a escripta caberia o
     // socket ou o barramento, e a tecla assentaria o contrario do que se viu.
-    case tui::Verbo::Embaralhar: tocador.alterna_embaralhar(); break;
-    case tui::Verbo::Repetir: tocador.cicla_repetir(); break;
+    case tui::Verbo::Embaralhar: acoes.alterna_embaralhar(); break;
+    case tui::Verbo::Repetir: acoes.cicla_repetir(); break;
     case tui::Verbo::Anima: vigilia.alterna_trava(); break;
     // O MUDO (issue #106) cala o MOTOR de audio, e não a janella do video: essa
     // tem o volume d'ella pelo soquete, e calá-la sem lh'o dizer deixaria o
     // segundo F9 a devolver um volume que ella nunca teve.
-    case tui::Verbo::Mudo: tocador.alterna_mudo(); break;
+    case tui::Verbo::Mudo: acoes.alterna_mudo(); break;
     // Os verbos da navegação não passam por aqui: quem os cumpre é o navegador,
     // e elle não é do tocador. Ficam nomeados um a um para que o `switch`
     // continue exhaustivo, e para que verbo novo acenda aviso e não silencio.
@@ -350,6 +353,13 @@ void cumprir(const tui::Ordem& ordem, nucleo::Tocador& tocador,
     case tui::Verbo::RenomeiaFaixa:
     case tui::Verbo::ApagaFaixa:
     case tui::Verbo::Ajuda:
+    case tui::Verbo::TocarASeguir:
+    case tui::Verbo::AbrePrioridades:
+    case tui::Verbo::AbreVisualizacoes:
+    case tui::Verbo::AbreEqualizador:
+    case tui::Verbo::AlternaFavorita:
+    case tui::Verbo::AbreFavoritas:
+    case tui::Verbo::AbrePaleta:
       break;
   }
 }
@@ -387,78 +397,70 @@ nucleo::Pedido encommenda_do_catalogo(const nucleo::FaixaDoCatalogo& faixa,
   return pedido;
 }
 
-// erguer_tocador, o laço de verdade. Ergue o motor, o tocador e o analisador,
-// enche a fila com o que veio da linha de commando, e pinta a barra de baixo com
-// o espectro por cima. Esta funcção NÃO se prova em bateria: ella abre terminal,
-// abre som e depende de relogio. O que se prova são as duas peças que ella usa,
-// e é por isso que ellas vivem fóra d'aqui.
+// erguer_tocador apresenta os serviços: o arranque dos recursos, os pedidos de
+// fundo e a cadencia d'elles pertencem á applicação. Esta funcção ainda possui
+// terminal, navegador e animação, que são as peças que precisam de uma tela.
 int erguer_tocador(const std::vector<std::string>& faixas,
                    const nucleo::Ajustes& ajustes) {
   std::filesystem::path banco = caminho_do_indice();
   std::filesystem::path listas = caminho_das_listas(banco);
   std::filesystem::path soquete = raiz_do_soquete();
 
-  tui::AppContext app(ajustes, banco, listas, soquete);
-  if (app.erro_fatal) {
-    std::cerr << "mysong: " << *app.erro_fatal << "\n";
+  mysong::aplicacao::ServicosDaAplicacao servicos(ajustes, banco, listas, soquete);
+  if (servicos.erro_fatal) {
+    std::cerr << "mysong: " << *servicos.erro_fatal << "\n";
     return 1;
   }
 
-  nucleo::Tocador& tocador = *app.tocador;
-  nucleo::Analisador& analisador = app.analisador;
-  api::CasaDoMpris& mpris = *app.mpris;
-  nucleo::Biblioteca& livraria = *app.livraria;
-  nucleo::Roleiro& roleiro = *app.roleiro;
-  nucleo::Projector& projector = *app.projector;
-  tui::Navegador& navegador = *app.navegador;
-  nucleo::Estaleiro& estaleiro = *app.estaleiro;
-  std::optional<api::Servidor>& servidor = app.servidor;
+  nucleo::Tocador& tocador = *servicos.tocador;
+  auto& acoes = *servicos.acoes;
+  nucleo::Biblioteca& livraria = *servicos.livraria;
+  nucleo::Roleiro& roleiro = *servicos.roleiro;
+  nucleo::Projector& projector = *servicos.projector;
+  // O navegador pertence á tela: empresta os serviços, mas a conducção dos
+  // serviços não conhece secção eleita, cursor nem qualquer peça do FTXUI.
+  auto& gostos = *servicos.gostos;
+  tui::Navegador navegador(livraria, &roleiro, &gostos, true);
+  nucleo::Estaleiro& estaleiro = *servicos.estaleiro;
 
-  nucleo::EstatisticasDeEscuta escutas(banco.parent_path() / "escutas.sqlite3",
-      [&](const std::string& caminho) {
-        nucleo::Faixa faixa;
-        livraria.acha_por_caminho(caminho, faixa);
-        return faixa;
-      });
+  nucleo::EstatisticasDeEscuta& escutas = *servicos.escutas;
   tui::PainelDeEscutas painel_das_escutas;
+  tui::PainelDasPrioridades painel_das_prioridades;
+  tui::PainelDeRecursos painel_de_recursos;
+  auto modo_visual = tui::modo_visual_de(gostos.preferencia("visualizacao", "barras"))
+      .value_or(tui::ModoVisual::Barras);
+  std::optional<ftxui::Event> comando_da_paleta;
   nucleo::SeparadorDeAudio separador;
   tui::PainelDeSeparacao painel_das_partes;
 
-  for (const std::string& faixa : faixas) tocador.junta(faixa);
-  if (!faixas.empty()) tocador.tocar_corrente();
+  // Argumentos têm precedencia; sem elles a applicação recupera a sessão
+  // pausada sem carregar audio. A tela apenas apresenta o retracto resultante.
+  servicos.prepara_reproducao(faixas);
 
-  std::atomic<bool> varrida{false};
-  tui::Campainha pede_varrer{true};
-  std::atomic<bool> acervo_novo{false};
-  std::mutex tranca_do_acervo;
+  auto& trabalhador_da_varredura = *servicos.varredura;
+  auto& acervo_novo = trabalhador_da_varredura.acervo_novo;
+  auto& tranca_do_acervo = trabalhador_da_varredura.tranca_do_acervo();
+  auto& correio_da_contagem = trabalhador_da_varredura.contagem;
+  auto& correio_da_varredura = trabalhador_da_varredura.avisos;
+  auto& correio_da_indexacao = trabalhador_da_varredura.indexacao;
   std::size_t total_do_acervo = livraria.total();
-  tui::CorreioDe<std::size_t> correio_da_contagem;
-  tui::CorreioDe<int> correio_da_varredura;
-  tui::CorreioDe<nucleo::RegistroDaBaixa> correio_da_indexacao;
 
-
-  // O CORREIO da busca na rede, e o pedido que o fio d'ella espera. Carrega os
-  // ACHADOS do nucleo (issue #56): quem constroe linhas é o navegador, que é
-  // quem sabe guardar o achado inteiro para a encommenda.
-  tui::CorreioDe<nucleo::Achado> correio;
-  std::mutex tranca_do_termo;
+  // A busca possui seu fio e copia seus pedidos. Termo e fonte abaixo são
+  // lembrança da interface; o trabalhador jamais lhes toma referencia.
+  auto& trabalhador_da_busca = *servicos.busca;
+  auto& correio = trabalhador_da_busca.correio();
   std::string termo_da_rede;
-  // A FONTE vigente da busca (issue #56): pegajosa na sessão, YouTube de saida.
-  // Vive sob a MESMA tranca do termo, e o fio da busca copia os dous n'um golpe:
-  // assim não ha quadro em que o termo seja de uma fonte e a busca de outra.
   nucleo::Fonte fonte_da_busca = ajustes.fonte_da_busca.valor;
-  tui::Campainha pede_buscar;
 
-  // O CORREIO do catalogo do Spotify, e o pedido d'elle. Carrega UM catalogo n'um
-  // vector de um: o gabarito do correio carrega vector, e um catalogo é uma cousa.
-  tui::CorreioDe<nucleo::Catalogo> correio_do_catalogo;
-  std::string url_da_lista;
-  tui::Campainha pede_catalogo;
-  tui::CorreioDe<nucleo::Pedido> correio_da_playlist;
-  std::string url_da_playlist;
-  nucleo::Fonte fonte_da_playlist = nucleo::Fonte::YouTube;
-  tui::Campainha pede_playlist;
-  std::atomic<bool> baixa_playlist_ao_chegar{false};
+  // O trabalhador possui fio e pedido; só o fio da tela colhe o catalogo.
+  auto& trabalhador_do_catalogo = *servicos.catalogo;
+  auto& correio_do_catalogo = trabalhador_do_catalogo.correio();
+  // Só a interface lê e escreve esta intenção. Cada pedido de catalogo a
+  // substitue, assim importar para conferir não herda baixa de pedido antigo.
+  bool baixar_catalogo_ao_chegar = false;
+  auto& trabalhador_da_playlist = *servicos.playlist;
+  auto& correio_da_playlist = trabalhador_da_playlist.correio();
+  bool baixa_playlist_ao_chegar = false;
 
   auto tela = ftxui::ScreenInteractive::Fullscreen();
   // O RATO PEDE-SE Á MÃO (issue #95), e o rastreio do FTXUI fica desligado. Não é
@@ -527,6 +529,7 @@ std::size_t pagina_das_baixas = 0;
   tui::CorreioDe<nucleo::Onda> correio_da_onda;
   // Uma conversão por album e por tamanho; o sextante vem dos ajustes (#94).
   nucleo::Galeria galeria(nucleo::sextante_de(ajustes.capa_sextantes.valor));
+  galeria.inicia_em_segundo_plano();
   // A LOUSA (issue #103) e o arquivario que a serve. Vivem n'esta pilha, ao
   // lado da Galeria: a lousa ergue o filho ao nascer e mata-o ao morrer, e é
   // por viver aqui que a sahida da tela leva a janella d'ella junto.
@@ -551,141 +554,10 @@ std::size_t pagina_das_baixas = 0;
   sessao_terminal.pulsa();
   sessao_terminal.inicia();
   tui::Redimensionamento redimensionamento;
-  bool exibir_sobreposicoes = false;
+  tui::ApresentacaoDasImagens apresentacao_das_imagens;
+  std::size_t cena_reexibida = 0;
   std::atomic<bool> repete_lousa{false};
   std::vector<std::thread> ao_fundo;
-  // A VARREDURA, em fio permanente que dorme na campainha. A conducção por
-  // passos da issue #34 deixa a bandeira `sahir` interromper trabalho activo.
-  ao_fundo.emplace_back([&] {
-    while (pede_varrer.espera()) {
-      std::lock_guard<std::mutex> chave(tranca_do_acervo);
-      // Só confirma pedidos que já aguardavam o índice no começo desta varredura.
-      // Uma baixa terminada durante o scan será confirmada pela próxima batida.
-      std::vector<nucleo::RegistroDaBaixa> por_indexar;
-      for (const auto& registro : estaleiro.andamento().registros)
-        if (registro.estado == nucleo::EstadoDaBaixa::Indexando)
-          por_indexar.push_back(registro);
-      try {
-        varrida.store(false);
-        nucleo::Varredura varredura(banco, {ajustes.acervo.valor});
-        while (!sahir.load() && varredura.passo()) {
-        }
-        if (sahir.load()) break;
-        if (varredura.desfecho() != nucleo::Desfecho::Concluido)
-          throw std::runtime_error("a varredura não concluiu");
-        varrida.store(true);
-        nucleo::Biblioteca indice_novo(banco);
-        correio_da_contagem.poe({indice_novo.total()}, {});
-        acervo_novo.store(true);
-        // O correio guarda todos os ainda pendentes entre varreduras rápidas.
-        // A confirmação usa o índice já reaberto no fio da interface.
-        correio_da_indexacao.poe(std::move(por_indexar), {});
-      } catch (...) {
-        varrida.store(true);
-        correio_da_varredura.poe({}, "a varredura falhou inesperadamente");
-        correio_da_indexacao.poe(std::move(por_indexar),
-            "Arquivo salvo, mas a atualização da biblioteca falhou. Use R para verificar novamente.");
-      }
-    }
-  });
-
-  // O FIO DAS PLAYLISTS da tecla `b`. A enumeração acontece fora da tela, e a
-  // fila só recebe pedidos depois que a lista inteira foi lida.
-  ao_fundo.emplace_back([&] {
-    while (pede_playlist.espera()) {
-      try {
-      std::string url;
-      nucleo::Fonte fonte = nucleo::Fonte::YouTube;
-      {
-        std::lock_guard<std::mutex> chave(tranca_do_termo);
-        url = url_da_playlist;
-        fonte = fonte_da_playlist;
-      }
-      std::vector<nucleo::Pedido> pedidos;
-      std::string recado;
-      if (fonte == nucleo::Fonte::Spotify) {
-        recado = "playlist Spotify usa o caminho do catalogo";
-      } else {
-        std::vector<std::string> urls;
-        const bool falou = nucleo::busca_playlist_na_rede(url, &urls);
-        for (const std::string& faixa : urls) {
-          nucleo::Pedido pedido;
-          pedido.url = faixa;
-          pedido.fonte = fonte;
-          pedidos.push_back(std::move(pedido));
-        }
-        recado = !falou ? "a playlist não respondeu"
-                        : (pedidos.empty() ? "a playlist veio vazia"
-                                           : std::to_string(pedidos.size()) +
-                                                 " faixas encontradas");
-      }
-      correio_da_playlist.poe(std::move(pedidos), std::move(recado));
-      } catch (...) {
-        correio_da_playlist.poe({}, "a playlist falhou inesperadamente");
-      }
-    }
-  });
-
-
-  // A BUSCA NA REDE, em fio permanente do mesmo modo. Elle NÃO toca a tela nem o
-  // navegador: deixa o que achou no correio, e o fio da tela colhe-o.
-  ao_fundo.emplace_back([&] {
-    while (pede_buscar.espera()) {
-      try {
-      std::string termo;
-      nucleo::Fonte fonte = nucleo::Fonte::YouTube;
-      {
-        std::lock_guard<std::mutex> chave(tranca_do_termo);
-        termo = termo_da_rede;
-        fonte = fonte_da_busca;
-      }
-      // A fonte Spotify NUNCA corre aqui: a tela responde do catalogo, no
-      // proprio quadro e sem correio. Pedido envelhecido na campainha viraria
-      // um ytsearch de REDE a pousar por cima do catalogo.
-      if (fonte == nucleo::Fonte::Spotify) continue;
-      std::vector<nucleo::Achado> achados;
-      const bool falou =
-          nucleo::busca_na_rede(termo, fonte, ACHADOS_POR_BUSCA, &achados);
-      std::string recado =
-          !falou ? "a busca não respondeu: ha yt-dlp e ha rede?"
-                 : (achados.empty() ? "nada se achou" : "achados na rede");
-      bool vigente = false;
-      {
-        std::lock_guard<std::mutex> chave(tranca_do_termo);
-        vigente = termo == termo_da_rede && fonte == fonte_da_busca;
-      }
-      if (vigente) correio.poe(std::move(achados), std::move(recado));
-      } catch (...) { correio.poe({}, "a busca falhou inesperadamente"); }
-    }
-  });
-
-  // O FIO DO CATALOGO, permanente como os outros, e por a mesma razão: fio erguido
-  // por cada pedido mexeria no vector de fios de dous lados.
-  ao_fundo.emplace_back([&] {
-    while (pede_catalogo.espera()) {
-      try {
-      std::string qual;
-      {
-        std::lock_guard<std::mutex> chave(tranca_do_termo);
-        qual = url_da_lista;
-      }
-      nucleo::Catalogo lido;
-      const bool falou = nucleo::busca_catalogo(qual, &lido);
-      std::string recado;
-      if (!falou)
-        recado = "não é playlist do Spotify, ou a rede não respondeu";
-      else if (lido.faixas.empty())
-        recado = "a lista veio vazia";
-      else
-        recado = std::to_string(lido.faixas.size()) +
-                 " faixas: enter baixa a eleita, T baixa todas";
-      correio_do_catalogo.poe({std::move(lido)}, std::move(recado));
-      } catch (...) {
-        correio_do_catalogo.poe({}, "o catalogo falhou inesperadamente");
-      }
-    }
-  });
-
   // A BUSCA DA FONTE SPOTIFY, e é SYNCHRONA de proposito: o catalogo é local
   // (issue #13), rede alguma se toca, e responder no proprio quadro poupa o
   // correio. Sem catalogo importado a vista fica como está: trocá-la por vazia
@@ -711,7 +583,7 @@ std::size_t pagina_das_baixas = 0;
     auto novidades = tui::colhe_novidades(
         {correio, correio_do_catalogo, correio_da_playlist,
          correio_da_contagem, correio_da_varredura, acervo_novo},
-        tui::assenta_novidade(digita) && !menu.aberto, fonte_da_busca);
+        tui::assenta_novidade(digita) && !menu.aberto && painel_de_recursos.tipo == tui::TipoDeRecurso::Fechado, fonte_da_busca);
     if (novidades.busca) {
       navegador.mostra_rede(std::move(novidades.busca->carga));
       aviso_da_rede = std::move(novidades.busca->recado);
@@ -720,29 +592,28 @@ std::size_t pagina_das_baixas = 0;
     // baixar cousa alguma, que é o que a tarefa pede quando manda devolver a lista
     // para se conferir.
     if (novidades.catalogo) {
-      auto& lidos = novidades.catalogo->carga;
+      auto& catalogos_recebidos = novidades.catalogo->carga;
       auto& recado_da_lista = novidades.catalogo->recado;
-      if (!lidos.empty() && !lidos.front().faixas.empty()) {
-        navegador.mostra_catalogo(std::move(lidos.front()));
-        if (baixa_playlist_ao_chegar.exchange(false)) {
-          const std::string lista = navegador.nome_do_catalogo();
-          std::size_t quantas = 0;
+      if (!catalogos_recebidos.empty() && !catalogos_recebidos.front().faixas.empty()) {
+        navegador.mostra_catalogo(std::move(catalogos_recebidos.front()));
+        if (baixar_catalogo_ao_chegar) {
+          const std::string nome_da_lista = navegador.nome_do_catalogo();
+          std::size_t quantidade_de_faixas_encomendadas = 0;
           for (const nucleo::FaixaDoCatalogo& faixa :
                navegador.faixas_do_catalogo()) {
-            estaleiro.encommenda(encommenda_do_catalogo(faixa, lista));
-            ++quantas;
+            estaleiro.encommenda(encommenda_do_catalogo(faixa, nome_da_lista));
+            ++quantidade_de_faixas_encomendadas;
           }
-          recado_da_lista = std::to_string(quantas) + " faixas encomendadas";
+          recado_da_lista = std::to_string(quantidade_de_faixas_encomendadas) + " faixas encomendadas";
         }
-      } else {
-        baixa_playlist_ao_chegar.store(false);
       }
+      baixar_catalogo_ao_chegar = false;
       aviso_da_rede = recado_da_lista;
     }
     if (novidades.playlist) {
       auto& pedidos_da_playlist = novidades.playlist->carga;
       auto& recado_da_playlist = novidades.playlist->recado;
-      if (baixa_playlist_ao_chegar.exchange(false)) {
+      if (std::exchange(baixa_playlist_ao_chegar, false)) {
         for (nucleo::Pedido& pedido : pedidos_da_playlist)
           estaleiro.encommenda(std::move(pedido));
         if (!pedidos_da_playlist.empty())
@@ -754,7 +625,7 @@ std::size_t pagina_das_baixas = 0;
     // Prompts e menus mantêm a seleção estável até a aplicação do novo índice.
     std::vector<nucleo::RegistroDaBaixa> indexadas;
     std::string erro_da_indexacao;
-    const bool confirma = tui::assenta_novidade(digita) && !menu.aberto &&
+    const bool confirma = tui::assenta_novidade(digita) && !menu.aberto && painel_de_recursos.tipo == tui::TipoDeRecurso::Fechado &&
         correio_da_indexacao.colhe(&indexadas, &erro_da_indexacao);
     if (novidades.acervo_novo || (confirma && erro_da_indexacao.empty())) {
       livraria.reabre();
@@ -778,18 +649,77 @@ std::size_t pagina_das_baixas = 0;
       aviso_da_rede = std::move(novidades.varredura->recado);
     // Uma troca de música acompanha a linha pelo caminho, inclusive em shuffle.
     // Prompts e menus mantêm o alvo estável até serem fechados.
-    if (tui::assenta_novidade(digita) && !menu.aberto && !ajuda.aberta) {
+    if (tui::assenta_novidade(digita) && !menu.aberto && painel_de_recursos.tipo == tui::TipoDeRecurso::Fechado && !ajuda.aberta) {
       const auto agora = tocador.retracto();
       navegador.acompanha_faixa(agora.faixa ? *agora.faixa : std::string{});
     }
   };
 
+  // As escolhas são retractos da interface. O painel não recebe punho de
+  // banco nem de motor; esta ponte traduz identidades em acções da applicação.
+  const auto entradas_do_recurso = [&](tui::TipoDeRecurso tipo) {
+    std::vector<tui::EntradaDeRecurso> entradas;
+    if (tipo == tui::TipoDeRecurso::Visualizacoes) {
+      for (const auto& visual : tui::visualizacoes())
+        entradas.push_back({std::string(visual.chave), std::string(visual.nome),
+                            visual.modo == modo_visual ? "modo atual" : "Enter para usar"});
+    } else if (tipo == tui::TipoDeRecurso::Equalizador) {
+      const auto ganhos = tocador.equalizacao();
+      for (const auto& curva : nucleo::curvas_do_equalizador())
+        entradas.push_back({"curva:" + std::string(curva.chave), std::string(curva.nome),
+                            curva.ganhos == ganhos ? "curva atual" : "Enter aplica a curva"});
+      for (std::size_t indice_da_banda = 0; indice_da_banda < ganhos.size(); ++indice_da_banda)
+        entradas.push_back({"banda:" + std::to_string(indice_da_banda),
+            std::to_string(nucleo::FREQUENCIAS_DO_EQUALIZADOR[indice_da_banda]) + " Hz",
+            std::to_string(ganhos[indice_da_banda]) + " dB · ←/→ ajustam"});
+    } else if (tipo == tui::TipoDeRecurso::Favoritas) {
+      for (const auto& faixa : gostos.favoritas()) {
+        std::error_code erro;
+        const bool disponivel = std::filesystem::is_regular_file(faixa.caminho, erro) && !erro;
+        entradas.push_back({faixa.caminho, faixa.titulo,
+            faixa.artista + " · " + faixa.album + (disponivel ? "" : " · arquivo ausente"), disponivel});
+      }
+    } else if (tipo == tui::TipoDeRecurso::Comandos) {
+      const tui::ContextoDaPaleta contexto{!navegador.caminho_eleito().empty(),
+          navegador.secao() == tui::Secao::NoRol || navegador.secao() == tui::Secao::Rois,
+          tui::aba_da_secao(navegador.secao()) == tui::Aba::Download,
+          !navegador.faixas_do_catalogo().empty()};
+      const auto& comandos = tui::catalogo_de_comandos();
+      for (std::size_t indice_do_comando = 0; indice_do_comando < comandos.size(); ++indice_do_comando) {
+        const auto& comando = comandos[indice_do_comando];
+        if (comando.tecla)
+          entradas.push_back({std::to_string(indice_do_comando), comando.descricao,
+              comando.grupo + " · " + comando.atalho, tui::comando_disponivel(comando, contexto)});
+      }
+    }
+    return entradas;
+  };
+  const auto abre_recurso = [&](tui::TipoDeRecurso tipo) {
+    const std::string titulo = tipo == tui::TipoDeRecurso::Visualizacoes ? "VISUALIZAÇÕES"
+        : tipo == tui::TipoDeRecurso::Equalizador ? "EQUALIZADOR · só o áudio do MySong"
+        : tipo == tui::TipoDeRecurso::Favoritas ? "FAVORITAS" : "PALETA DE COMANDOS";
+    const std::string instrucao = tipo == tui::TipoDeRecurso::Equalizador ? "Curva: Enter · banda: ←/→ · 0: plano · Tab: digitar/ajustar"
+        : tipo == tui::TipoDeRecurso::Favoritas ? "Enter: tocar lista filtrada · u: tocar a seguir · Delete: desmarcar"
+        : "Enter aplica a escolha";
+    tui::abre_recursos(painel_de_recursos, tipo, titulo, entradas_do_recurso(tipo), instrucao);
+  };
+
+  std::unordered_set<std::string> caminhos_das_favoritas;
+  std::uint64_t revisao_das_favoritas = std::numeric_limits<std::uint64_t>::max();
   auto pintor = ftxui::Renderer([&] {
-    exibir_sobreposicoes = false;
+    // O banco muda muito menos que o espectro. Reconstituir a relação a cada
+    // pulso visual faria sessenta consultas por segundo para os mesmos raios.
+    const auto revisao_dos_gostos = gostos.revisao();
+    if (revisao_das_favoritas != revisao_dos_gostos) {
+      caminhos_das_favoritas.clear();
+      for (const auto& favorita : gostos.favoritas()) caminhos_das_favoritas.insert(favorita.caminho);
+      revisao_das_favoritas = revisao_dos_gostos;
+    }
     lousa.recupera();
     const auto cena = sessao_terminal.retrato();
     const auto dimensoes = ftxui::Terminal::Size();
     if (!cena.visivel) {
+      apresentacao_das_imagens.invalida();
       for (const auto& alteracao : miniaturas_da_pauta.atualiza({}))
         lousa.tira(alteracao.miniatura.identidade);
       lousa.tira_tudo(); lousa.drena();
@@ -798,14 +728,36 @@ std::size_t pagina_das_baixas = 0;
       return ftxui::emptyElement();
     }
     const auto imagens = redimensionamento.observa(dimensoes.dimx,dimensoes.dimy);
+    const auto agora_das_imagens = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const auto passo_do_carregamento = static_cast<std::size_t>(agora_das_imagens / 80);
     if (imagens.ocultar) {
+      apresentacao_das_imagens.invalida();
+      galeria.descarta_pedidos();
       miniaturas_da_pauta.atualiza({});
       lousa.tira_tudo(); lousa.drena(); chapa_posta = false;
     }
-    if (imagens.repor) lousa.redesenha();
     tui::Retracto retracto = retracto_do(tocador, projector);
     retracto.acervo = total_do_acervo;
+    if (painel_de_recursos.tipo != tui::TipoDeRecurso::Fechado) {
+      apresentacao_das_imagens.invalida();
+      for (const auto& alteracao : miniaturas_da_pauta.atualiza({}))
+        lousa.tira(alteracao.miniatura.identidade);
+      lousa.tira("capa"); lousa.tira(tui::IDENTIDADE_DA_LETRA);
+      chapa_posta = false; lousa.drena(); repete_lousa.store(lousa.pendente());
+      return tui::elemento_dos_recursos(painel_de_recursos, dimensoes.dimx, dimensoes.dimy);
+    }
+    if (painel_das_prioridades.aberto) {
+      apresentacao_das_imagens.invalida();
+      for (const auto& alteracao : miniaturas_da_pauta.atualiza({}))
+        lousa.tira(alteracao.miniatura.identidade);
+      lousa.tira("capa"); lousa.tira(tui::IDENTIDADE_DA_LETRA);
+      chapa_posta = false; lousa.drena(); repete_lousa.store(lousa.pendente());
+      tui::atualiza_prioridades(painel_das_prioridades, tocador.prioridades());
+      return tui::painel_de_prioridades(painel_das_prioridades, dimensoes.dimx, dimensoes.dimy);
+    }
     if (painel_das_partes.aberto) {
+      apresentacao_das_imagens.invalida();
       for (const auto& alteracao : miniaturas_da_pauta.atualiza({}))
         lousa.tira(alteracao.miniatura.identidade);
       lousa.tira("capa"); lousa.tira(tui::IDENTIDADE_DA_LETRA);
@@ -814,6 +766,7 @@ std::size_t pagina_das_baixas = 0;
       return tui::painel_de_separacao(painel_das_partes, separador.retrato(), tocador.retracto(), medida.dimx, medida.dimy);
     }
     if (painel_das_escutas.aberto) {
+      apresentacao_das_imagens.invalida();
       // Imagens externas não podem ficar sobre a tela de estatísticas.
       for (const auto& alteracao : miniaturas_da_pauta.atualiza({}))
         lousa.tira(alteracao.miniatura.identidade);
@@ -837,6 +790,7 @@ std::size_t pagina_das_baixas = 0;
     }
     if (tui::usa_mp3(std::max(0,dimensoes.dimx),std::max(0,dimensoes.dimy)) &&
         digita == Digita::Nada && !ajuda.aberta && !menu.aberto) {
+      apresentacao_das_imagens.invalida();
       for (const auto& alteracao : miniaturas_da_pauta.atualiza({}))
         lousa.tira(alteracao.miniatura.identidade);
       lousa.tira_tudo(); lousa.drena(); chapa_posta = false;
@@ -852,8 +806,7 @@ std::size_t pagina_das_baixas = 0;
     // orla, e as linhas que ella gasta reparte-as ella propria.
     const ftxui::Dimensions medida_da_tela = ftxui::Terminal::Size();
     const std::filesystem::path capa_do_painel =
-        lousa.disponivel() ? arquivario.de(retracto.titulo).caminho
-                           : std::filesystem::path();
+        retracto.titulo.empty() ? std::filesystem::path() : arquivario.de(retracto.titulo).caminho;
     const nucleo::Medida medida_da_capa =
         capa_do_painel.empty() ? nucleo::Medida{}
                                : arquivario.de(retracto.titulo).medida;
@@ -882,25 +835,39 @@ std::size_t pagina_das_baixas = 0;
         navegador.eleito(), navegador.vista().size(),
         sala.pauta.altura / altura_por_faixa, primeira_linha);
     caixas.primeira_linha = primeira_linha;  // a rolagem d'este quadro
-    const auto miniaturas = tui::miniaturas_da_lista(
+    // O menu começa depois da miniatura. Seu rectangulo serve tanto ao
+    // pintor como á lousa: só a imagem realmente coberta troca para texto.
+    ftxui::Box linha_alvo_do_menu = tui::caixa_por_pintar();
+    tui::Rectangulo area_do_menu;
+    if (menu.aberto) {
+      if (menu.faixa >= primeira_linha && menu.faixa - primeira_linha < sala.pauta.altura / altura_por_faixa)
+        linha_alvo_do_menu = {
+          static_cast<int>(sala.pauta.x + (altura_por_faixa > 1 ? tui::LARGURA_DA_MINIATURA + 1 : 0)),
+          static_cast<int>(sala.pauta.x + sala.pauta.largura) - 1,
+          static_cast<int>(sala.pauta.y + (menu.faixa - primeira_linha) * altura_por_faixa),
+          static_cast<int>(sala.pauta.y + (menu.faixa - primeira_linha + 1) * altura_por_faixa - 1)};
+      const auto medida_do_menu = tui::medida_do_menu(menu);
+      const auto canto_do_menu = tui::ancora_do_menu(linha_alvo_do_menu, medida_do_menu, geometria.largura, geometria.altura);
+      area_do_menu = {static_cast<std::size_t>(canto_do_menu.x), static_cast<std::size_t>(canto_do_menu.y), medida_do_menu.largura, medida_do_menu.altura};
+    }
+    auto miniaturas = tui::miniaturas_da_lista(
         navegador.vista(), primeira_linha, sala.pauta,
         !imagens.suspensas && lousa.disponivel() && tui::secao_de_faixas(navegador.secao()),
         [&](const std::string& faixa) { return arquivario.de(faixa).caminho; });
-    std::vector<std::size_t> capas_em_imagem;
-    capas_em_imagem.reserve(miniaturas.size());
-    for (const auto& miniatura : miniaturas) capas_em_imagem.push_back(miniatura.indice);
-    // Sobreposições da lista não podem cobrir menus, ajuda ou a faixa arrastada.
-    const bool oculta_miniaturas = menu.aberto || ajuda.aberta ||
-        (arrasto.pegou && arrasto.andou);
-    const auto alteracoes_das_miniaturas = miniaturas_da_pauta.atualiza(
-        oculta_miniaturas ? std::vector<tui::MiniaturaDaLista>{} : miniaturas);
-    for (const auto& alteracao : alteracoes_das_miniaturas) {
-      const auto& m = alteracao.miniatura;
-      if (alteracao.remover) lousa.tira(m.identidade);
-      else lousa.poe(m.identidade, m.imagem, static_cast<int>(m.caixa.x),
-          static_cast<int>(m.caixa.y), m.caixa.largura, m.caixa.altura);
+    miniaturas.erase(std::remove_if(miniaturas.begin(), miniaturas.end(), [&](const auto& miniatura) {
+      return tui::rectangulos_se_cruzam(miniatura.caixa, area_do_menu);
+    }), miniaturas.end());
+    // A capa em cellas fica POR BAIXO da nativa, nunca um buraco de espaços.
+    // Preparamos o lote inteiro antes de o publicar: uma miniatura lenta não
+    // pode ser dada por pronta só porque o cano aceitou os bytes da ordem.
+    const bool oculta_miniaturas = ajuda.aberta || (arrasto.pegou && arrasto.andou);
+    if (oculta_miniaturas) miniaturas.clear();
+    bool miniaturas_prontas = true;
+    for (const auto& miniatura : miniaturas) {
+      const auto& faixa_da_miniatura = navegador.vista()[miniatura.indice].chave;
+      galeria.capa(faixa_da_miniatura, tui::LARGURA_DA_MINIATURA, tui::ALTURA_DA_FAIXA);
+      miniaturas_prontas &= galeria.pronta(faixa_da_miniatura, tui::LARGURA_DA_MINIATURA, tui::ALTURA_DA_FAIXA);
     }
-
 
     // A letra e a ficha relêem-se sómente quando a faixa muda.
     if (retracto.titulo != letra_de_qual) {
@@ -965,6 +932,8 @@ std::size_t pagina_das_baixas = 0;
     tui::Chapa chapa;
     chapa.onde = tui::onde_da_chapa(navegador.secao(), navegador.trilha(),
                                     navegador.nome_do_catalogo());
+    if (navegador.secao() == tui::Secao::Rois && !navegador.nome_do_rol_eleito().empty())
+      chapa.onde += " ▸ " + navegador.nome_do_rol_eleito();
     chapa.quantas = navegador.vista().size();
     chapa.especie = tui::especie_da_secao(navegador.secao());
     chapa.contador_de_sons = tui::secao_de_faixas(navegador.secao());
@@ -1009,7 +978,7 @@ std::size_t pagina_das_baixas = 0;
     // A ordem é a da URGENCIA, e é ella que decide quem fica de fóra. O que
     // está a CORRER vem antes do que já aconteceu: a varredura e as baixas
     // antes do aviso, que o aviso é desfecho e elles são obra em curso.
-    if (!varrida.load()) junta("a varrer o acervo...");
+    if (!trabalhador_da_varredura.concluiu()) junta("a varrer o acervo...");
     if (!na_baixa) junta(andamento);
     // A FONTE diz-se na secção da rede, e sempre: a lista pode ser da fonte
     // anterior por um instante, que a busca é assynchrona.
@@ -1027,24 +996,30 @@ std::size_t pagina_das_baixas = 0;
     if (projector.rodando())
       junta("video: " + projector.faixa().filename().string());
     chapa.recado = dito;
-    // A LOUSA de pé toma a capa (issue #103), e ahi o chafa NÃO corre: o render
-    // d'elle ficaria por baixo da janella e ninguem o veria, e cada troca de
-    // faixa pagaria dezenas de milesimos por um desenho invisivel.
+    // A capa em cellas é preparada tambem com a lousa de pé. Serve de base
+    // visivel na entrega: o backend pode chegar depois, mas nunca encontra
+    // um rectangulo vazio onde antes estava o loading.
     const bool pela_lousa =
-        geometria.sobreposicao == tui::EstadoDaSobreposicao::Visivel;
+        geometria.sobreposicao == tui::EstadoDaSobreposicao::Visivel &&
+        !tui::rectangulos_se_cruzam(geometria.rectangulo_da_capa, area_do_menu);
     static const nucleo::CapaPintada kSemArte;
-    const nucleo::CapaPintada& arte =
-        (pela_lousa || imagens.suspensas) ? kSemArte
-                   : galeria.capa(retracto.titulo, sala.capa.largura,
-                                  sala.capa.altura);
+    if (!imagens.suspensas)
+      galeria.capa(retracto.titulo, sala.capa.largura, sala.capa.altura);
+    const auto* capa_preparada = imagens.suspensas ? nullptr
+        : galeria.consulta(retracto.titulo, sala.capa.largura, sala.capa.altura);
+    const auto& arte = capa_preparada == nullptr ? kSemArte : *capa_preparada;
     // O rectangulo da lousa nasce DENTRO do da sala, e guarda a proporção da
     // imagem: é o mesmo tecto de quarenta e cinco por cento que o chafa recebe.
     const tui::Rectangulo& rectangulo = geometria.rectangulo_da_capa;
     // A ARTE mede-se pelo que se vae pintar, e não pelo tecto: a capa de 16 por
     // 9 sahe mais baixa, e o que ella deixa fica para o espectro.
-    const std::size_t alt_arte =
-        pela_lousa ? rectangulo.altura
-                   : tui::linhas_da_arte(arte, sala.capa.altura);
+    const bool preparando_capa = !imagens.suspensas && capa_preparada == nullptr;
+    const auto medida_preparada = nucleo::rectangulo_da_capa(medida_da_capa,
+        sala.capa.largura, sala.capa.altura, nucleo::CELLULA_DA_CASA);
+    const std::size_t alt_arte = pela_lousa ? rectangulo.altura
+        : (imagens.suspensas || preparando_capa)
+            ? (medida_preparada.linhas > 0 ? medida_preparada.linhas : sala.capa.altura)
+            : tui::linhas_da_arte(arte, sala.capa.altura);
     // A ORLA do foco come duas linhas (issue #107), e a conta do espectro
     // desconta-as: sem o desconto, o pé do painel sahia aparado em silencio
     // emquanto a capa tivesse o foco.
@@ -1062,8 +1037,8 @@ std::size_t pagina_das_baixas = 0;
     // se não ouve.
     const std::vector<float> bandas = tocador.bandas();
     const std::vector<float> picos_do_quadro = dinamica_do_espectro.retrato();
-    const tui::Quadro quadro = tui::compor(bandas, abaixo.largura,
-                                           abaixo.altura, false,
+    const tui::Quadro quadro = tui::compor_visualizacao(modo_visual, bandas, abaixo.largura,
+                                           abaixo.altura, retracto.mudo,
                                            centros_em_hertz, picos_do_quadro);
     // Tela estreita não pinta painel algum, e com elle vão-se a capa, o
     // espectro e a letra: roubar da pauta, que é onde se navega, para mostrar
@@ -1076,21 +1051,20 @@ std::size_t pagina_das_baixas = 0;
     // A ORDEM á lousa nasce da mesma geometria que compõe este quadro. O
     // `reflect` continua servindo ao rato; coordenada de imagem já não depende
     // da caixa preenchida pelo quadro anterior.
-    // O FOCO manda aqui, e em todo quadro: o `tira_tudo` do tratador desfaz-se
-    // no desenho que o FTXUI faz logo a seguir ao evento, e a capa voltava.
-    if (nucleo::ordem_da_capa(pela_lousa && !imagens.suspensas, vigilia.tem_foco(),
-                              !capa_do_painel.empty(),
-                              !ajuda.aberta && !menu.aberto) ==
-        nucleo::OrdemDaCapa::Tira) {
-      if (lousa.tira("capa"))
-        reconciliador_da_capa.confirma(geometria.geracao);
-    } else {
-      if (lousa.poe("capa", capa_do_painel,
-                    static_cast<int>(rectangulo.x),
-                    static_cast<int>(rectangulo.y), rectangulo.largura,
-                    rectangulo.altura))
-        reconciliador_da_capa.confirma(geometria.geracao);
-    }
+    const bool mostrar_capa_nativa = nucleo::ordem_da_capa(
+        pela_lousa && !imagens.suspensas, vigilia.tem_foco(), !capa_do_painel.empty(),
+        !ajuda.aberta) == nucleo::OrdemDaCapa::Poe;
+    std::string assinatura_das_imagens = std::to_string(lousa.geracao_do_processo()) + ":" + std::to_string(cena.geracao);
+    for (const auto& miniatura : miniaturas)
+      assinatura_das_imagens += nucleo::ordem_de_por(miniatura.identidade, miniatura.imagem,
+          static_cast<int>(miniatura.caixa.x), static_cast<int>(miniatura.caixa.y), miniatura.caixa.largura, miniatura.caixa.altura);
+    if (mostrar_capa_nativa)
+      assinatura_das_imagens += nucleo::ordem_de_por("capa", capa_do_painel,
+          static_cast<int>(rectangulo.x), static_cast<int>(rectangulo.y), rectangulo.largura, rectangulo.altura);
+    const auto geracao_da_apresentacao = apresentacao_das_imagens.deseja(
+        geometria.largura, geometria.altura, std::move(assinatura_das_imagens));
+    apresentacao_das_imagens.confirma_preparo(geracao_da_apresentacao,
+        !imagens.suspensas && miniaturas_prontas && (!mostrar_capa_nativa || capa_preparada != nullptr));
     caixas.capa = tui::caixa_por_pintar();
     // O RIO (issue #109). A letra não toma mais o logar do espectro: nasce na
     // base d'elle e sobe por cima. Escondido o rio pelo `l`, o quadro d'elle sae
@@ -1175,18 +1149,12 @@ std::size_t pagina_das_baixas = 0;
     // sósinhas; é a d'ellas que empurra, que a do verso aborta na reducção.
     if (!ultima_chapa.empty() && lousa.escritas() != escritas)
       lousa.empurra(ultima_chapa);
-    // Com a lousa de pé, as célullas debaixo da imagem pintam o FUNDO do
-    // painel, e marcador algum: a janella d'ella chega um quadro depois, e
-    // n'esse quadro o operador não ha de ver nota musical por baixo da capa.
-    // O vão mede o RECTANGULO da imagem, e não a largura do painel: é o
-    // `hcenter` do `elemento_do_painel` que o centra, e a caixa que d'elle sahe
-    // é a que a lousa lê para saber onde pôr a janella. Medindo o painel
-    // inteiro, a caixa daria o canto esquerdo e a imagem sahiria encostada.
-    ftxui::Element quadro_da_arte =
-        pela_lousa ? ftxui::text(std::string(rectangulo.largura, ' ')) |
-                         ftxui::size(ftxui::HEIGHT, ftxui::EQUAL,
-                                     static_cast<int>(alt_arte))
-                   : tui::elemento_da_arte(arte, sala.capa.largura, alt_arte);
+    // Não ha «loading -> vazio -> imagem». Quando o preparo acaba, a capa
+    // calculada entra no proprio quadro. Ella permanece ali se a lousa ainda
+    // estiver decodificando ou se o tmux esconder sua janella por um instante.
+    ftxui::Element quadro_da_arte = (imagens.suspensas || preparando_capa)
+        ? tui::elemento_do_carregamento(sala.capa.largura, alt_arte, passo_do_carregamento)
+        : tui::elemento_da_arte(arte, sala.capa.largura, alt_arte);
     // A CAIXA fica por DENTRO da orla do foco (issue #107), e é de proposito:
     // é ella que a lousa lê para saber onde pôr a janella da imagem, e medida
     // por fóra a imagem sahiria por cima do quadro que a assignala.
@@ -1216,7 +1184,10 @@ std::size_t pagina_das_baixas = 0;
                                         verso_corrente, sala.letra.largura,
                                         sala.letra.altura, chapa_de_pe)) |
                                         ftxui::reflect(caixas.letra),
-                                    tui::elemento_do_espectro(quadro)}),
+                                    tui::progresso_sobre_o_espectro(
+                                      tui::elemento_do_espectro(quadro), onda_da_faixa,
+                                      retracto.posicao, retracto.duracao, abaixo.largura,
+                                      foco == tui::Focavel::Trilho, &caixas.cabecalho.trilho)}),
                        sala.painel.largura)});
     // AS DUAS METADES. O `size` na altura mede EXACTAMENTE o que a sala contou,
     // pela razão que a composição velha ensinou: por menos, o pé da tela fica
@@ -1236,7 +1207,7 @@ std::size_t pagina_das_baixas = 0;
            // cinge, o foco não tornava á pauta d'uma lista de listas vazia.
            tui::elemento_da_tabella(navegador, primeira_linha, sala.pauta.altura,
                                     sala.pauta.largura, retracto.titulo,
-                                    &caixas.linhas, &arrasto, true, imagens.suspensas ? nullptr : &galeria, &capas_em_imagem) |
+                                    &caixas.linhas, &arrasto, true, imagens.suspensas ? nullptr : &galeria, nullptr, &caminhos_das_favoritas, &caixas.raios, imagens.suspensas, passo_do_carregamento) |
                ftxui::size(ftxui::HEIGHT, ftxui::EQUAL,
                            static_cast<int>(sala.pauta.altura)) |
                ftxui::reflect(caixas.pauta)});
@@ -1246,7 +1217,7 @@ std::size_t pagina_das_baixas = 0;
     ftxui::Element fita = tui::elemento_do_cabecalho(
         retracto, tui::aba_da_secao(navegador.secao()), onda_da_faixa,
         sala.cabecalho.largura, &caixas.cabecalho, foco, sala.cabecalho.altura,
-        vigilia.animacao_travada(), true);
+        vigilia.animacao_travada(), true, sala.painel.vazio());
     // A ORDEM da tela nova (issue #125): o corpo abre na PRIMEIRA linha, e o pé
     // toma o campo e a fita. O trilho
     // morreu na issue #134: a onda no meio da fita é o progresso.
@@ -1263,25 +1234,10 @@ std::size_t pagina_das_baixas = 0;
     tudo.push_back(std::move(fita));
     ftxui::Element corpo = ftxui::vbox(std::move(tudo));
     if (menu.aberto) {
-      // A LINHA ALVO em coordenadas da tela. Vem da SALA, e não das caixas do
-      // rato: ellas enchem-se no `reflect`, que corre DEPOIS d'esta composição, e
-      // n'este ponto do quadro estão todas por pintar. A conta é a mesma que a
-      // pauta faz, e não outra: a linha visivel é a absoluta menos a rolagem.
-      ftxui::Box linha_alvo = tui::caixa_por_pintar();
-      if (menu.faixa >= primeira_linha &&
-          menu.faixa - primeira_linha < sala.pauta.altura / altura_por_faixa)
-        linha_alvo = {
-            static_cast<int>(sala.pauta.x),
-            static_cast<int>(sala.pauta.x + sala.pauta.largura) - 1,
-            static_cast<int>(sala.pauta.y +
-                             (menu.faixa - primeira_linha) * altura_por_faixa),
-            static_cast<int>(sala.pauta.y +
-                             (menu.faixa - primeira_linha + 1) *
-                                 altura_por_faixa - 1)};
       corpo = ftxui::dbox(
           {std::move(corpo),
            tui::flutuante_do_menu(
-               menu, linha_alvo, sala.cabecalho.largura,
+               menu, linha_alvo_do_menu, sala.cabecalho.largura,
                medida_da_tela.dimy > 0
                    ? static_cast<std::size_t>(medida_da_tela.dimy)
                    : 0)});
@@ -1291,9 +1247,41 @@ std::size_t pagina_das_baixas = 0;
     // A drenagem corre ao cabo do quadro. Se o cano recusou bytes, pede-se
     // outro passo somente emquanto houver linha pendente; quadro parado e
     // lousa quieta continuam sem despertar algum.
-    exibir_sobreposicoes = !imagens.suspensas && !ajuda.aberta && !menu.aberto && lousa.tem_imagens();
-    if (imagens.repor && exibir_sobreposicoes) lousa.reexibe();
-    if (lousa.drena()) reconciliador_da_capa.confirma(geometria.geracao);
+    // Post feito DURANTE o desenho executa-se na volta seguinte do FTXUI,
+    // depois do TerminalFlush d'este quadro. A confirmação é do desenho da
+    // capa em cellas; não fingimos que o Überzug++ confirmou seus pixels.
+    if (apresentacao_das_imagens.precisa_apresentar(geracao_da_apresentacao)) {
+      tela.Post([&, geracao_da_apresentacao, largura = geometria.largura,
+                 altura = geometria.altura, miniaturas, mostrar_capa_nativa,
+                 capa_do_painel, rectangulo, geracao_da_geometria = geometria.geracao, cena] {
+        apresentacao_das_imagens.confirma_desenho(geracao_da_apresentacao);
+        const auto tamanho_atual = ftxui::Terminal::Size();
+        const bool visivel = sessao_terminal.retrato().visivel;
+        if (!apresentacao_das_imagens.pode_publicar(geracao_da_apresentacao,
+            static_cast<std::size_t>(std::max(0, tamanho_atual.dimx)),
+            static_cast<std::size_t>(std::max(0, tamanho_atual.dimy)), redimensionamento.movendo(), visivel)) return;
+        if (largura == 0 || altura == 0) return;
+        for (const auto& alteracao : miniaturas_da_pauta.atualiza(miniaturas)) {
+          const auto& miniatura = alteracao.miniatura;
+          if (alteracao.remover) lousa.tira(miniatura.identidade);
+          else lousa.poe(miniatura.identidade, miniatura.imagem,
+              static_cast<int>(miniatura.caixa.x), static_cast<int>(miniatura.caixa.y), miniatura.caixa.largura, miniatura.caixa.altura);
+        }
+        if (mostrar_capa_nativa)
+          lousa.poe("capa", capa_do_painel, static_cast<int>(rectangulo.x), static_cast<int>(rectangulo.y), rectangulo.largura, rectangulo.altura);
+        else lousa.tira("capa");
+        // O tmux só recebe reexibição quando sua cena mudou de facto. O antigo
+        // despertar a cada 500 ms disputava a apresentação com o próprio tmux.
+        if (cena.geracao != cena_reexibida && lousa.tem_imagens()) {
+          lousa.reexibe();
+          cena_reexibida = cena.geracao;
+        }
+        const bool entregues = lousa.drena() && !lousa.pendente();
+        apresentacao_das_imagens.confirma_envio(geracao_da_apresentacao, entregues);
+        if (entregues) reconciliador_da_capa.confirma(geracao_da_geometria);
+        repete_lousa.store(lousa.pendente());
+      });
+    }
     repete_lousa.store(lousa.pendente());
     if (!ajuda.aberta) return corpo;
     return ftxui::dbox(
@@ -1331,21 +1319,13 @@ std::size_t pagina_das_baixas = 0;
         !nucleo::id_da_playlist(url).empty() ? nucleo::Fonte::Spotify
         : url.find("music.youtube.com") != std::string::npos
             ? nucleo::Fonte::YouTubeMusic : nucleo::Fonte::YouTube;
-    {
-      std::lock_guard<std::mutex> chave(tranca_do_termo);
-      url_da_playlist = url;
-      fonte_da_playlist = fonte;
-    }
-    baixa_playlist_ao_chegar.store(true);
     if (fonte == nucleo::Fonte::Spotify) {
-      {
-        std::lock_guard<std::mutex> chave(tranca_do_termo);
-        url_da_lista = url;
-      }
-      pede_catalogo.toca();
+      baixar_catalogo_ao_chegar = true;
+      trabalhador_do_catalogo.pede(url);
       aviso_da_rede = "a ler a playlist do Spotify...";
     } else {
-      pede_playlist.toca();
+      baixa_playlist_ao_chegar = true;
+      trabalhador_da_playlist.pede(url, fonte);
       aviso_da_rede = "a ler a playlist...";
     }
   };
@@ -1383,14 +1363,31 @@ std::size_t pagina_das_baixas = 0;
       elege_a_linha(para);
       return;
     }
-    if (navegador.secao() != tui::Secao::NoRol) return;
+    if (navegador.secao() != tui::Secao::NoRol && navegador.secao() != tui::Secao::Rois) return;
+    if (navegador.secao() == tui::Secao::Rois &&
+        (vista[de].lista_mae == 0 || vista[de].lista_mae != vista[para].lista_mae)) return;
+    // A ordem gravada sobrevive ao filtro. A distancia entre as linhas da
+    // tela não contaria as musicas escondidas pelo termo de busca.
+    const int distancia_na_lista = vista[para].numero - vista[de].numero;
+    const std::size_t passos = static_cast<std::size_t>(std::abs(distancia_na_lista));
     elege_a_linha(de);
-    const std::size_t passos = de < para ? para - de : de - para;
     for (std::size_t passo = 0; passo < passos; ++passo)
       if (!(de < para ? navegador.desce_no_rol() : navegador.sobe_no_rol())) {
         aviso_da_rede = "não se pôde arrumar essa faixa";
         return;
       }
+  };
+
+  const auto alterna_favorita_eleita = [&] {
+    const auto caminho = navegador.caminho_eleito();
+    if (caminho.empty()) { aviso_da_rede = "Escolha uma faixa local para marcar como favorita."; return; }
+    nucleo::Faixa faixa;
+    livraria.acha_por_caminho(caminho, faixa);
+    faixa.caminho = caminho;
+    if (faixa.titulo.empty()) faixa.titulo = std::filesystem::path(caminho).filename().string();
+    const auto marcada = gostos.alterna_favorita(faixa);
+    aviso_da_rede = !marcada ? gostos.erro() : *marcada ? "Música marcada como favorita." : "Favorita desmarcada.";
+    if (marcada && navegador.secao() == tui::Secao::Favoritas) navegador.recarrega();
   };
 
   const auto abre_o_menu_na = [&](std::size_t qual) {
@@ -1479,6 +1476,92 @@ std::size_t pagina_das_baixas = 0;
     // por isso trata-se ANTES do rato e do modo de digitar. É o mesmo logar em
     // que o campo já consome, e pela mesma razão: sem elle, a seta andava na
     // pauta por baixo do menu, e o alvo mudava sem que ninguem o visse.
+    if (painel_de_recursos.tipo != tui::TipoDeRecurso::Fechado) {
+      const auto pedido = tui::tecla_nos_recursos(painel_de_recursos, tecla);
+      const auto* entrada = tui::recurso_eleito(painel_de_recursos);
+      // Copia ANTES de reconstruir as linhas do painel depois d'uma alteração.
+      const auto eleita = entrada ? *entrada : tui::EntradaDeRecurso{};
+      if (pedido == tui::PedidoDeRecurso::Fechar) painel_de_recursos.tipo = tui::TipoDeRecurso::Fechado;
+      else if (painel_de_recursos.tipo == tui::TipoDeRecurso::Visualizacoes &&
+               pedido == tui::PedidoDeRecurso::Ativar && entrada) {
+        const auto modo = tui::modo_visual_de(eleita.identidade);
+        if (modo) {
+          modo_visual = *modo;
+          const bool salvo = gostos.guarda_preferencia("visualizacao", eleita.identidade);
+          painel_de_recursos.aviso = salvo ? "Modo aplicado e guardado." : "Modo aplicado nesta sessão; falhou a gravação.";
+          tui::substitui_entradas(painel_de_recursos, entradas_do_recurso(painel_de_recursos.tipo));
+        }
+      } else if (painel_de_recursos.tipo == tui::TipoDeRecurso::Equalizador &&
+                 (pedido == tui::PedidoDeRecurso::Ativar || pedido == tui::PedidoDeRecurso::Aumentar ||
+                  pedido == tui::PedidoDeRecurso::Diminuir || pedido == tui::PedidoDeRecurso::Zerar)) {
+        auto ganhos = tocador.equalizacao();
+        bool altera = pedido == tui::PedidoDeRecurso::Zerar;
+        if (altera) ganhos.fill(0);
+        else if (entrada && eleita.identidade.rfind("curva:", 0) == 0 && pedido == tui::PedidoDeRecurso::Ativar) {
+          for (const auto& curva : nucleo::curvas_do_equalizador())
+            if (eleita.identidade == "curva:" + std::string(curva.chave)) { ganhos = curva.ganhos; altera = true; }
+        } else if (entrada && eleita.identidade.rfind("banda:", 0) == 0 &&
+                   (pedido == tui::PedidoDeRecurso::Aumentar || pedido == tui::PedidoDeRecurso::Diminuir)) {
+          const auto indice_da_banda = static_cast<std::size_t>(std::stoul(eleita.identidade.substr(6)));
+          if (indice_da_banda < ganhos.size()) {
+            ganhos[indice_da_banda] = std::clamp(ganhos[indice_da_banda] +
+                (pedido == tui::PedidoDeRecurso::Aumentar ? 1 : -1), -12, 12);
+            altera = true;
+          }
+        }
+        if (altera) {
+          if (!acoes.equalizar(ganhos)) painel_de_recursos.aviso = "A libmpv recusou o filtro; a curva anterior foi conservada.";
+          else painel_de_recursos.aviso = gostos.guarda_preferencia("equalizador", nucleo::guarda_ganhos(ganhos))
+              ? "Curva aplicada e guardada." : "Curva aplicada nesta sessão; falhou a gravação.";
+          tui::substitui_entradas(painel_de_recursos, entradas_do_recurso(painel_de_recursos.tipo));
+        }
+      } else if (painel_de_recursos.tipo == tui::TipoDeRecurso::Favoritas && entrada) {
+        if (pedido == tui::PedidoDeRecurso::Retirar) {
+          nucleo::Faixa faixa; faixa.caminho = eleita.identidade;
+          painel_de_recursos.aviso = gostos.marca_favorita(faixa, false) ? "Favorita desmarcada." : gostos.erro();
+          tui::substitui_entradas(painel_de_recursos, entradas_do_recurso(painel_de_recursos.tipo));
+        } else if (pedido == tui::PedidoDeRecurso::Enfileirar && eleita.habilitada)
+          painel_de_recursos.aviso = acoes.tocar_a_seguir(eleita.identidade) ? "Em tocar a seguir." : "Já aguarda em tocar a seguir.";
+        else if (pedido == tui::PedidoDeRecurso::Ativar && eleita.habilitada) {
+          std::vector<std::string> faixas;
+          std::size_t indice_da_faixa = 0;
+          for (const auto indice_visivel : painel_de_recursos.visiveis) {
+            const auto& favorita = painel_de_recursos.entradas[indice_visivel];
+            if (!favorita.habilitada) continue;
+            if (favorita.identidade == eleita.identidade) indice_da_faixa = faixas.size();
+            faixas.push_back(favorita.identidade);
+          }
+          if (acoes.tocar_lista(faixas, indice_da_faixa)) painel_de_recursos.tipo = tui::TipoDeRecurso::Fechado;
+          else painel_de_recursos.aviso = "Não foi possível tocar a favorita; confira o arquivo.";
+        }
+      } else if (painel_de_recursos.tipo == tui::TipoDeRecurso::Comandos &&
+                 pedido == tui::PedidoDeRecurso::Ativar && entrada) {
+        const auto indice_do_comando = static_cast<std::size_t>(std::stoul(eleita.identidade));
+        const auto& comandos = tui::catalogo_de_comandos();
+        if (indice_do_comando < comandos.size()) comando_da_paleta = comandos[indice_do_comando].tecla;
+        painel_de_recursos.tipo = tui::TipoDeRecurso::Fechado;
+      }
+      return true;
+    }
+    if (painel_das_prioridades.aberto) {
+      const auto pedido = tui::tecla_nas_prioridades(painel_das_prioridades, tecla);
+      if (pedido == tui::PedidoDasPrioridades::Fechar) painel_das_prioridades.aberto = false;
+      else if (pedido == tui::PedidoDasPrioridades::Retirar || pedido == tui::PedidoDasPrioridades::Limpar) {
+        const auto revisao = painel_das_prioridades.retracto.revisao;
+        const bool feito = pedido == tui::PedidoDasPrioridades::Retirar
+            ? acoes.retirar_da_prioridade(painel_das_prioridades.indice_do_pedido, revisao)
+            : acoes.limpar_prioridades(revisao);
+        painel_das_prioridades.aviso = feito ? "Pedidos atualizados."
+            : "A fila mudou durante a escolha. Confira e tente novamente.";
+      } else {
+        const auto ordem = tui::ordem_da_tecla(tecla, retracto_do(tocador, projector));
+        if (ordem.verbo == tui::Verbo::Pausar || ordem.verbo == tui::Verbo::Retomar ||
+            ordem.verbo == tui::Verbo::Proxima || ordem.verbo == tui::Verbo::Anterior ||
+            ordem.verbo == tui::Verbo::Volume || ordem.verbo == tui::Verbo::Mudo)
+          cumprir(ordem, acoes, sahir, vigilia);
+      }
+      return true;
+    }
     if (painel_das_partes.aberto) {
       if (tecla == ftxui::Event::Character('?')) {
         painel_das_partes.aberto = false;
@@ -1503,7 +1586,7 @@ std::size_t pagina_das_baixas = 0;
         if (ordem.verbo == tui::Verbo::Pausar || ordem.verbo == tui::Verbo::Retomar ||
             ordem.verbo == tui::Verbo::Proxima || ordem.verbo == tui::Verbo::Anterior ||
             ordem.verbo == tui::Verbo::Volume || ordem.verbo == tui::Verbo::Mudo)
-          cumprir(ordem, tocador, projector, sahir, vigilia);
+          cumprir(ordem, acoes, sahir, vigilia);
       }
       return true;
     }
@@ -1609,11 +1692,29 @@ std::size_t pagina_das_baixas = 0;
     if (tecla.is_mouse() && digita == Digita::Nada) {
       ftxui::Event d_agora = tecla;
       const ftxui::Mouse mao = d_agora.mouse();
+      if (mao.button == ftxui::Mouse::Left && mao.motion == ftxui::Mouse::Pressed) {
+        for (std::size_t indice_do_raio = 0; indice_do_raio < caixas.raios.size(); ++indice_do_raio)
+          if (caixas.raios[indice_do_raio].Contain(mao.x, mao.y)) {
+            elege_a_linha(caixas.primeira_linha + indice_do_raio);
+            alterna_favorita_eleita();
+            clique_na_linha = {};
+            return true;
+          }
+        const auto alvo_da_lista = tui::alvo_do_ponto(caixas, mao.x, mao.y);
+        if (alvo_da_lista.peca == tui::Peca::Linha && navegador.secao() == tui::Secao::Rois &&
+            alvo_da_lista.indice < navegador.vista().size() && navegador.vista()[alvo_da_lista.indice].lista_mae == 0) {
+          elege_a_linha(alvo_da_lista.indice);
+          navegador.entra();
+          clique_na_linha = {};
+          return true;
+        }
+      }
       clique_confirmado = tui::confirma_clique(
           clique_na_linha, tui::alvo_do_ponto(caixas, mao.x, mao.y),
           mao.button, mao.motion);
       const bool pode_arrumar = navegador.secao() == tui::Secao::Busca ||
-                                navegador.secao() == tui::Secao::NoRol;
+                                navegador.secao() == tui::Secao::NoRol ||
+                                navegador.secao() == tui::Secao::Rois;
       const tui::RespostaDoArrasto d_elle = tui::gesto_do_arrasto(
           arrasto, tui::alvo_do_ponto(caixas, mao.x, mao.y), mao.button,
           mao.motion, pode_arrumar);
@@ -1664,9 +1765,9 @@ std::size_t pagina_das_baixas = 0;
           // O indice vem da caixa que o dedo achou, e a ordem d'ellas é a da
           // fita. Aba fóra das tres não ha: a taboada do alvo só nomeia as
           // caixas que existem, e o `default` cahiria na primeira, calado.
-          constexpr tui::Aba kAbas[3] = {tui::Aba::MySong, tui::Aba::Playlists,
+          constexpr tui::Aba abas_do_menu[4] = {tui::Aba::MySong, tui::Aba::Favoritas, tui::Aba::Playlists,
                                          tui::Aba::Download};
-          if (gesto.indice < 3) vai_para_aba(kAbas[gesto.indice]);
+          if (gesto.indice < 4) vai_para_aba(abas_do_menu[gesto.indice]);
           return true;
         }
         case tui::Gesto::Elege:
@@ -1697,12 +1798,12 @@ std::size_t pagina_das_baixas = 0;
         // contrario do que se viu.
         case tui::Gesto::AbreMenu: abre_o_menu_na(gesto.indice); return true;
         case tui::Gesto::Ajuda: tui::alterna_a_ajuda(ajuda); return true;
-        case tui::Gesto::Embaralha: tocador.alterna_embaralhar(); return true;
-        case tui::Gesto::Repete: tocador.cicla_repetir(); return true;
+        case tui::Gesto::Embaralha: acoes.alterna_embaralhar(); return true;
+        case tui::Gesto::Repete: acoes.cicla_repetir(); return true;
         case tui::Gesto::Anima: ordem_do_rato = {tui::Verbo::Anima}; break;
         // O MUDO pelo segmento do volume, e pela mesma razão dos dous modos:
         // quem guarda o numero e quem o devolve é o TOCADOR, de uma tomada só.
-        case tui::Gesto::Muda: tocador.alterna_mudo(); return true;
+        case tui::Gesto::Muda: acoes.alterna_mudo(); return true;
         // Os que viram ORDEM. Não se cumprem aqui: desaguam na taboada de
         // sempre, que é quem sabe roteá-las ao video quando elle está de pé.
         case tui::Gesto::Anterior: ordem_do_rato = {tui::Verbo::Anterior}; break;
@@ -1808,7 +1909,7 @@ std::size_t pagina_das_baixas = 0;
           const std::string qual = navegador.caminho_eleito();
           std::unique_lock<std::mutex> chave(tranca_do_acervo, std::try_to_lock);
           aviso_da_rede = chave.owns_lock()
-              ? renomeia_a_faixa(qual, termo_em_curso, livraria, roleiro, tocador)
+              ? renomeia_a_faixa(qual, termo_em_curso, livraria, roleiro, tocador, gostos)
               : "aguarde a varredura terminar para renomear";
           navegador.recarrega();  // a pauta reflecte no mesmo quadro
         } else if (era == Digita::NomeOutro) {
@@ -1816,25 +1917,19 @@ std::size_t pagina_das_baixas = 0;
             aviso_da_rede = "esse nome já existe, ou é vazio";
         } else if (era == Digita::Lista) {
           if (!termo_em_curso.empty()) {
-            {
-              std::lock_guard<std::mutex> chave(tranca_do_termo);
-              url_da_lista = termo_em_curso;
-            }
-            pede_catalogo.toca();
+            baixar_catalogo_ao_chegar = false;
+            trabalhador_do_catalogo.pede(termo_em_curso);
             aviso_da_rede = "a ler a lista do Spotify...";
           }
         } else if (era == Digita::Procura) {
           if (!termo_em_curso.empty()) {
-            nucleo::Fonte fonte = nucleo::Fonte::YouTube;
-            {
-              std::lock_guard<std::mutex> chave(tranca_do_termo);
-              termo_da_rede = termo_em_curso;
-              fonte = fonte_da_busca;
-            }
+            termo_da_rede = termo_em_curso;
+            const nucleo::Fonte fonte = fonte_da_busca;
             if (fonte == nucleo::Fonte::Spotify) {
+              trabalhador_da_busca.cancela();
               busca_no_catalogo(termo_em_curso);
             } else {
-              pede_buscar.toca();
+              trabalhador_da_busca.pede(termo_em_curso, fonte);
               aviso_da_rede = "a perguntar á rede...";
             }
           }
@@ -1910,7 +2005,11 @@ std::size_t pagina_das_baixas = 0;
             d_ella.gesto) {
       case tui::GestoDaAba::Vai: vai_para_aba(d_ella.aba); return true;
       case tui::GestoDaAba::Cycla: {
-        vai_para_aba(tui::aba_seguinte(tui::aba_da_secao(navegador.secao())));
+        auto aba_destino = tui::aba_da_secao(navegador.secao());
+        const std::size_t passos_entre_abas = tecla == ftxui::Event::TabReverse ? 3 : 1;
+        for (std::size_t indice_do_passo = 0; indice_do_passo < passos_entre_abas; ++indice_do_passo)
+          aba_destino = tui::aba_seguinte(aba_destino);
+        vai_para_aba(aba_destino);
         return true;
       }
       case tui::GestoDaAba::CyclaVista: {
@@ -2034,6 +2133,26 @@ std::size_t pagina_das_baixas = 0;
                             : std::string(nucleo::razao_da_fita(fita));
         return true;
       }
+      case tui::Verbo::AbreVisualizacoes: abre_recurso(tui::TipoDeRecurso::Visualizacoes); return true;
+      case tui::Verbo::AbreEqualizador: abre_recurso(tui::TipoDeRecurso::Equalizador); return true;
+      case tui::Verbo::AbreFavoritas: abre_recurso(tui::TipoDeRecurso::Favoritas); return true;
+      case tui::Verbo::AbrePaleta: abre_recurso(tui::TipoDeRecurso::Comandos); return true;
+      case tui::Verbo::AlternaFavorita:
+        alterna_favorita_eleita();
+        return true;
+      case tui::Verbo::TocarASeguir: {
+        const auto caminho_da_faixa = navegador.caminho_eleito();
+        if (caminho_da_faixa.empty()) aviso_da_rede = "Escolha uma faixa local primeiro.";
+        else aviso_da_rede = acoes.tocar_a_seguir(caminho_da_faixa)
+            ? "Faixa em tocar a seguir. U mostra os pedidos."
+            : "Esta faixa já aguarda em tocar a seguir.";
+        return true;
+      }
+      case tui::Verbo::AbrePrioridades:
+        painel_das_prioridades.aberto = true;
+        painel_das_prioridades.aviso.clear();
+        tui::atualiza_prioridades(painel_das_prioridades, tocador.prioridades());
+        return true;
       case tui::Verbo::AbreCatalogo:
         digita = Digita::Lista;
         termo_em_curso.clear();
@@ -2065,22 +2184,18 @@ std::size_t pagina_das_baixas = 0;
           aviso_da_rede = "a fonte troca-se na secção da rede (s)";
           return true;
         }
-        std::string termo;
-        nucleo::Fonte fonte = nucleo::Fonte::YouTube;
-        {
-          std::lock_guard<std::mutex> chave(tranca_do_termo);
-          fonte_da_busca = nucleo::proxima_fonte(fonte_da_busca);
-          fonte = fonte_da_busca;
-          termo = termo_da_rede;
-        }
+        fonte_da_busca = nucleo::proxima_fonte(fonte_da_busca);
+        const nucleo::Fonte fonte = fonte_da_busca;
+        const std::string termo = termo_da_rede;
         // Trocar de fonte NÃO apaga o termo: havendo um já buscado, re-busca-se
         // o MESMO na fonte nova, que é o que dá as tres listas para comparar.
         // Sem termo, muda só o cabeçalho, e busca alguma se dispara.
         if (termo.empty()) return true;
         if (fonte == nucleo::Fonte::Spotify) {
+          trabalhador_da_busca.cancela();
           busca_no_catalogo(termo);
         } else {
-          pede_buscar.toca();
+          trabalhador_da_busca.pede(termo, fonte);
           aviso_da_rede = "a perguntar á rede...";
         }
         return true;
@@ -2166,7 +2281,7 @@ std::size_t pagina_das_baixas = 0;
         // Uma varredura por vez, e não vinte: o fio da varredura toma o pedido e
         // apaga-o, donde carregar dez vezes no `r` durante uma varredura não
         // enfileira dez varreduras.
-        if (varrida.load()) pede_varrer.toca();
+        if (trabalhador_da_varredura.concluiu()) trabalhador_da_varredura.pede();
         return true;
       case tui::Verbo::Entra: {
         // Na LISTA do Spotify, entrar é BAIXAR a eleita. A URL vae vazia, e a
@@ -2190,34 +2305,44 @@ std::size_t pagina_das_baixas = 0;
         // é quem tem o tocador na mão.
         if (navegador.entra()) {
           std::vector<std::string> faixas_da_vista;
-          for (const auto& linha : navegador.vista())
+          std::size_t indice_da_faixa = 0;
+          const auto caminho_escolhido = navegador.caminho_eleito();
+          const int lista_mae = navegador.vista()[navegador.eleito()].lista_mae;
+          for (const auto& linha : navegador.vista()) {
+            // CABEÇALHO não é arquivo. A fila recebe só as filhas da playlist
+            // escolhida; o nome da vizinha não entra no motor por accidente.
+            if (navegador.secao() == tui::Secao::Rois && (linha.lista_mae == 0 || linha.lista_mae != lista_mae)) continue;
+            if (linha.chave == caminho_escolhido) indice_da_faixa = faixas_da_vista.size();
             faixas_da_vista.push_back(linha.chave);
-          if (!tocador.tocar_lista(faixas_da_vista, navegador.eleito()))
+          }
+          if (!acoes.tocar_lista(faixas_da_vista, indice_da_faixa))
             aviso_da_rede = "não se pôde tocar a faixa eleita";
         }
         return true;
       }
       default:
-        cumprir(ordem, tocador, projector, sahir, vigilia);
+        cumprir(ordem, acoes, sahir, vigilia);
         if (sahir.load()) tela.Exit();
         return true;
     }
   };
   auto janella = ftxui::CatchEvent(pintor, [&](const ftxui::Event& tecla) {
     const bool tratado = trata_evento(tecla);
+    if (comando_da_paleta) {
+      const auto comando = *comando_da_paleta;
+      comando_da_paleta.reset();
+      trata_evento(comando);  // o MESMO caminho da tecla, já com o painel fechado
+    }
     atualiza_correios();
     return tratado;
   });
 
-  // O RELOGIO. Vive em fio proprio porque `tela.Loop` não devolve até se sahir, e
-  // o `pulsa` do tocador tem de correr entre quadros: é elle que drena os
-  // pregões do mpv e faz a posição andar. O fio não toca a tela: pede-lhe que
-  // repinte, e a tela é que serializa.
+  // O RELOGIO VISUAL só observa retratos e pede quadros. O som, o socket,
+  // o MPRIS e as escutas têm cadencia propria, mesmo com o desenho congelado.
+  servicos.inicia_batidas();
   std::thread relogio([&] {
     std::size_t cena_anterior = 0;
-    auto verifica_visibilidade_em = std::chrono::steady_clock::now();
     while (!sahir.load()) {
-      const auto agora = std::chrono::steady_clock::now();
       const auto cena = sessao_terminal.retrato();
       if (cena.geracao != cena_anterior) {
         cena_anterior = cena.geracao;
@@ -2226,35 +2351,13 @@ std::size_t pagina_das_baixas = 0;
       const auto tamanho = ftxui::Terminal::Size();
       if (redimensionamento.atualiza(tamanho.dimx,tamanho.dimy) || redimensionamento.pulsa())
         tela.PostEvent(ftxui::Event::Custom);
-      if (agora >= verifica_visibilidade_em) {
-        verifica_visibilidade_em = agora + std::chrono::milliseconds(500);
-        // A tarefa não invalida o quadro: só reconcilia as janelas nativas.
-        tela.Post([&] {
-          if (exibir_sobreposicoes && !redimensionamento.movendo()) {
-            lousa.reexibe();
-            repete_lousa.store(lousa.pendente());
-          }
-        });
-      }
       if (repete_lousa.exchange(false)) tela.PostEvent(ftxui::Event::Custom);
-      tocador.pulsa();
-      escutas.observa(tocador.retracto());
-      // O SOCKET bate AQUI, e não em fio proprio: é o que o cabeçalho d'elle
-      // manda, e a razão é que ordem alguma se intercale no meio de uma
-      // transição do nucleo. Batida alguma se bloqueia (o poll espera zero),
-      // donde cliente mudo não trava nem o tocador nem os outros clientes.
-      if (servidor) servidor->pulsa();
-      // Colheu-se faixa nova: pede-se varredura. A bandeira do estaleiro CONSOME-SE
-      // na leitura, donde isto sahe uma vez por colheita, e não a cada quadro.
-      if (estaleiro.colheu()) pede_varrer.toca();
-      analisador.pulsa();
-      mpris.pulsa();
       const tui::Retracto retracto = retracto_do(tocador, projector);
       const std::vector<float> bandas = tocador.bandas();
       dinamica_do_espectro.avanca(bandas, retracto.mudo);
       // SÓMENTE quando o que se vê muda (issue #48), e SÓMENTE com olhos no
       // painel (issue #82): a vigilia governa o desenho e nada mais; os
-      // pulsos acima nunca dormem, que a musica não pára por falta de platéa.
+      // serviços não dormem com o desenho, que a musica não pede platéa.
       // Ao acordar esquece-se a assignatura, porque o que mudou dormindo não
       // se pintou, e o primeiro quadro desperto ha de sahir completo.
       if (vigilia.acordou()) ultima_assignatura.clear();
@@ -2262,7 +2365,7 @@ std::size_t pagina_das_baixas = 0;
         const nucleo::Andamento baixas = estaleiro.andamento();
         std::string agora = assignatura_do_visivel(
             tocador, nucleo::assinatura_das_baixas(baixas),
-            mostra_letra.load(), varrida.load(),
+            mostra_letra.load(), trabalhador_da_varredura.concluiu(),
             correio.geracao() + correio_do_catalogo.geracao() +
                 correio_da_playlist.geracao() +
                 correio_da_onda.geracao() + correio_da_indexacao.geracao() +
@@ -2275,6 +2378,10 @@ std::size_t pagina_das_baixas = 0;
             break;
           }
         }
+        agora += ":capas:" + std::to_string(galeria.revisao());
+        if (redimensionamento.movendo() || galeria.tem_pedidos())
+          agora += ":preparando:" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+              std::chrono::steady_clock::now().time_since_epoch()).count() / 80);
         const auto separacao = separador.retrato();
         agora += ":partes:" + std::to_string(separacao.versao);
         if (nucleo::separacao_ocupada(separacao.estado))
@@ -2306,11 +2413,13 @@ std::size_t pagina_das_baixas = 0;
   sahir.store(true);  // a sahida pela tela tambem para o relogio
   separador.cancela();
   relogio.join();
-  escutas.salva();
-  pede_varrer.fecha();
-  pede_playlist.fecha();
-  pede_buscar.fecha();
-  pede_catalogo.fecha();
+  servicos.encerra_batidas();
+  servicos.salva_escutas();
+  servicos.salva_sessao();
+  trabalhador_da_varredura.encerra();
+  trabalhador_da_playlist.encerra();
+  trabalhador_da_busca.encerra();
+  trabalhador_do_catalogo.encerra();
   // Os fios de fundo esperam-se TODOS: elles têm referencia para bandeiras e para o
   // banco, que vivem nesta pilha. Deixar um solto é fio a ler memoria de quadro já
   // desfeito, e isso não perdoa.

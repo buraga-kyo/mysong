@@ -19,6 +19,13 @@
 #pragma once
 
 #include <cstddef>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <mutex>
+#include <set>
+#include <thread>
+#include <utility>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -230,14 +237,35 @@ class Arquivario {
 // milesimos, e o pintor corre vinte vezes por segundo.
 class Galeria {
  public:
-  // DOUS constructores, e nunca um parametro com valor padrão: o padrão
-  // avaliar-se-ia no logar da chamada, e cada Galeria da bateria iria ao
-  // fontconfig. O vazio segue a regra da Casa; o de um argumento toma o que os
-  // ajustes do operador resolveram.
+  // O constructor vazio consulta a fonte; o de uma alavanca recebe a escolha
+  // já resolvida. O renderizador injectavel deixa a bateria segurar um preparo
+  // em andamento sem erguer chafa, terminal ou processo externo.
   Galeria() : com_sextante_(ha_sextante_na_fonte()) {}
   explicit Galeria(bool com_sextante) : com_sextante_(com_sextante) {}
 
+  using Renderizador = std::function<CapaPintada(const std::filesystem::path&, std::size_t, std::size_t, bool)>;
+  Galeria(bool com_sextante, Renderizador renderizador)
+      : com_sextante_(com_sextante), renderizador_(std::move(renderizador)) {}
+  ~Galeria();
+  Galeria(const Galeria&) = delete;
+  Galeria& operator=(const Galeria&) = delete;
+
+  // A tela não espera o chafa. Em modo de fundo, capa() devolve um retracto
+  // vazio durante o preparo, e pendente() distingue esse caso de «sem capa».
+  // O cache publica cada resultado uma vez só: as referencias já entregues
+  // continuam validas enquanto outro tamanho está sendo preparado.
+  void inicia_em_segundo_plano();
+  void encerra();
+  void descarta_pedidos();
+  bool pendente(const std::filesystem::path& faixa, std::size_t largura, std::size_t altura) const;
+  std::size_t revisao() const;
+  bool tem_pedidos() const;
+  bool pronta(const std::filesystem::path& faixa, std::size_t largura, std::size_t altura) const;
+  const CapaPintada* consulta(const std::filesystem::path& faixa, std::size_t largura, std::size_t altura) const;
+
   // Devolve a capa da faixa no tamanho pedido. Achando-a em cache, não corre nada.
+  // Em fundo, a identidade inclui a faixa: arte embutida pode mudar entre
+  // musicas da mesma pasta. O cache synchrono conserva a chave por album.
   // Capa ausente devolve `achada` falso, e isso tambem se guarda: sem guardar a
   // AUSENCIA, um album sem capa faria a Casa procurar o arquivo a cada quadro.
   const CapaPintada& capa(const std::filesystem::path& faixa,
@@ -246,7 +274,23 @@ class Galeria {
   std::size_t quantos_renders() const noexcept;  // serve á prova do cache
 
  private:
+  struct PedidoDaCapa {
+    std::filesystem::path faixa;
+    std::size_t largura = 0, altura = 0;
+    std::string chave;
+  };
+  std::string chave_da_preparacao(const std::filesystem::path& faixa, std::size_t largura, std::size_t altura) const;
+  CapaPintada prepara(const PedidoDaCapa& pedido);
+  void trabalha();
   const bool com_sextante_;
+  Renderizador renderizador_;
+  mutable std::mutex tranca_;
+  std::condition_variable acorda_;
+  std::thread trabalhador_;
+  bool em_segundo_plano_ = false, encerrando_ = false;
+  std::deque<PedidoDaCapa> pedidos_;
+  std::set<std::string> pendentes_;
+  std::size_t revisao_ = 0;
   std::map<std::string, CapaPintada> guardadas_;
   std::size_t renders_ = 0;
 };

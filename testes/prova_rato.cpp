@@ -89,7 +89,7 @@ TEST_CASE("cada peça da tela responde pelo seu ponto") {
   for (int i = 0; i < 3; ++i) {
     const tui::Alvo aba = tui::alvo_do_ponto(caixas, 5 + 12 * i, 0);
     CHECK(aba.peca == tui::Peca::Aba);
-    CHECK(aba.indice == static_cast<std::size_t>(i));
+    CHECK(aba.indice == static_cast<std::size_t>(i == 0 ? 0 : i + 1));
   }
   // A linha sahe em indice ABSOLUTO: a segunda á vista, com vinte de rolagem.
   const tui::Alvo linha = tui::alvo_do_ponto(caixas, 30, 4);
@@ -232,7 +232,7 @@ TEST_CASE("o cabeçalho, a capa e a busca dão o gesto que dizem") {
   CHECK(clicou(caixas, 21, 1, sem).gesto == tui::Gesto::Nada);
   const tui::GestoDoRato aba = clicou(caixas, 15, 0, estado);
   CHECK(aba.gesto == tui::Gesto::VaiParaAba);
-  CHECK(aba.indice == 1);
+  CHECK(aba.indice == 2);
 }
 
 namespace {
@@ -288,13 +288,13 @@ TEST_CASE("o clique em qualquer das duas linhas do segmento faz o mesmo") {
   REQUIRE(tela.cabecalho.aba_playlists.y_max -
               tela.cabecalho.aba_playlists.y_min == 1);
   for (const int linha : {0, 1}) {
-    const tui::Alvo aba = tui::alvo_do_ponto(tela, 18, linha);
+    const tui::Alvo aba = tui::alvo_do_ponto(tela, 36, linha);
     CHECK(aba.peca == tui::Peca::Aba);
-    CHECK(aba.indice == 1);
+    CHECK(aba.indice == 2);
     CHECK(tui::gesto_do_alvo(aba, Mouse::Left, Mouse::Pressed, {}).gesto ==
           tui::Gesto::VaiParaAba);
     // E o botão de tocar responde pelas duas fileiras d'elle tambem.
-    CHECK(tui::alvo_do_ponto(tela, 44, linha).peca == tui::Peca::Pausa);
+    CHECK(tui::alvo_do_ponto(tela, 62, linha).peca == tui::Peca::Pausa);
     // A roda fica MUDA sobre a fita, nas duas linhas: a caixa é de duas, e a
     // regra da roda não olha a fileira.
     CHECK(tui::gesto_do_alvo(aba, Mouse::WheelUp, Mouse::Pressed, {}).gesto ==

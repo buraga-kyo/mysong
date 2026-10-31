@@ -247,6 +247,10 @@ void resolver(const Degraus& degraus,
       else
         ajustes->queixa(onde + "volume «" + par.valor +
                        "» não é numero de zero a cem; vale o degrau de baixo");
+    } else if (par.chave == "retomar_sessao") {
+      if (egual_sem_caixa(par.valor, "sim") || egual_sem_caixa(par.valor, "nao"))
+        ajustes->retomar_sessao = {egual_sem_caixa(par.valor, "sim"), Origem::Arquivo};
+      else ajustes->queixa(onde + "retomar_sessao precisa ser sim ou nao");
     } else if (par.chave == "fonte_da_busca") {
       if (const auto fonte = fonte_de(par.valor))
         ajustes->fonte_da_busca = {*fonte, Origem::Arquivo};
@@ -476,6 +480,8 @@ std::string texto_dos_ajustes(const Ajustes& ajustes) {
                   ajustes.acervo.origem);
   linha_do_ajuste(&texto, "volume", std::to_string(ajustes.volume.valor),
                   ajustes.volume.origem);
+  linha_do_ajuste(&texto, "retomar_sessao", ajustes.retomar_sessao.valor ? "sim" : "nao",
+                  ajustes.retomar_sessao.origem);
   linha_do_ajuste(&texto, "fonte_da_busca",
                   std::string(chave_da_fonte(ajustes.fonte_da_busca.valor)),
                   ajustes.fonte_da_busca.origem);

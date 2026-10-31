@@ -14,6 +14,7 @@
 //                   tocador segue: é o mesmo padrão do analisador da issue #5.
 // ══════════════════════════════════════════════════════════════════════════
 #include "api/mpris.hpp"
+#include "aplicacao/acoes_de_reproducao.hpp"
 
 #include <dbus/dbus.h>
 
@@ -193,17 +194,13 @@ bool escreve_propriedade(DBusMessageIter* pae, const std::string& interface,
 // avançar cinco segundos, e o defeito passaria por «funciona mal» em vez de «está
 // trocado».
 bool cumpre_metodo(const std::string& nome, DBusMessage* mensagem,
-                   nucleo::Tocador& tocador) {
-  if (nome == "Play") { tocador.retomar(); return true; }
-  if (nome == "Pause") { tocador.pausar(); return true; }
-  if (nome == "Stop") { tocador.pausar(); return true; }
-  if (nome == "PlayPause") {
-    if (tocador.estado() == nucleo::Estado::Tocando) tocador.pausar();
-    else tocador.retomar();
-    return true;
-  }
-  if (nome == "Next") { tocador.proxima(); return true; }
-  if (nome == "Previous") { tocador.anterior(); return true; }
+                   aplicacao::AcoesDeReproducao& acoes) {
+  if (nome == "Play") { acoes.retomar(); return true; }
+  if (nome == "Pause") { acoes.pausar(); return true; }
+  if (nome == "Stop") { acoes.pausar(); return true; }
+  if (nome == "PlayPause") { acoes.alternar_pausa(); return true; }
+  if (nome == "Next") { acoes.proxima(); return true; }
+  if (nome == "Previous") { acoes.anterior(); return true; }
 
   if (nome == "Seek") {
     dbus_int64_t delta = 0;
@@ -211,12 +208,8 @@ bool cumpre_metodo(const std::string& nome, DBusMessage* mensagem,
     if (dbus_message_iter_init(mensagem, &leitor) &&
         dbus_message_iter_get_arg_type(&leitor) == DBUS_TYPE_INT64) {
       dbus_message_iter_get_basic(&leitor, &delta);
-      // RELATIVO: soma-se á posição corrente. E o alvo apara-se aqui, que o delta
-      // pode ser negativo e maior que a posição.
-      double alvo = tocador.posicao() + micros_para_segundos(
-                        delta < 0 ? -delta : delta) * (delta < 0 ? -1.0 : 1.0);
-      if (alvo < 0.0) alvo = 0.0;
-      tocador.buscar(alvo);
+      // O deslocamento conserva o signal; a acção escolhe audio ou video.
+      acoes.buscar(static_cast<double>(delta) / 1000000.0, true);
     }
     return true;
   }
@@ -230,7 +223,7 @@ bool cumpre_metodo(const std::string& nome, DBusMessage* mensagem,
       dbus_int64_t micros = 0;
       if (dbus_message_iter_get_arg_type(&leitor) == DBUS_TYPE_INT64) {
         dbus_message_iter_get_basic(&leitor, &micros);
-        tocador.buscar(micros_para_segundos(micros));  // ABSOLUTO
+        acoes.buscar(micros_para_segundos(micros));  // ABSOLUTO
       }
     }
     return true;
@@ -364,6 +357,8 @@ void annuncia_mudanca(DBusConnection* ligacao, nucleo::Tocador& tocador) {
 
 struct CasaDoMpris::Punho {
   nucleo::Tocador& tocador;
+  aplicacao::AcoesDeReproducao acoes_locais;
+  aplicacao::AcoesDeReproducao& acoes;
   DBusConnection* ligacao = nullptr;
   std::string razao;
   // O ULTIMO retracto annunciado, para que o pregão sahia sómente quando muda. Sem
@@ -376,11 +371,14 @@ struct CasaDoMpris::Punho {
   bool ultimo_embaralhado = false;
   nucleo::Repeticao ultima_repeticao = nucleo::Repeticao::Nenhuma;
 
-  explicit Punho(nucleo::Tocador& t) : tocador(t) {}
+  explicit Punho(nucleo::Tocador& tocador_emprestado,
+                 aplicacao::AcoesDeReproducao* acoes_emprestadas)
+      : tocador(tocador_emprestado), acoes_locais(tocador_emprestado),
+        acoes(acoes_emprestadas ? *acoes_emprestadas : acoes_locais) {}
 };
 
-CasaDoMpris::CasaDoMpris(nucleo::Tocador& tocador)
-    : punho_(std::make_unique<Punho>(tocador)) {
+CasaDoMpris::CasaDoMpris(nucleo::Tocador& tocador, aplicacao::AcoesDeReproducao* acoes)
+    : punho_(std::make_unique<Punho>(tocador, acoes)) {
   DBusError erro;
   dbus_error_init(&erro);
   punho_->ligacao = dbus_bus_get(DBUS_BUS_SESSION, &erro);
@@ -440,7 +438,7 @@ DBusMessage* assenta_propriedade(CasaDoMpris::Punho& punho, DBusMessage* pedido,
                                     "o volume é um duplo de zero a um");
     double valor = 0.0;
     dbus_message_iter_get_basic(dentro, &valor);
-    punho.tocador.volume(volume_para_porcento(valor));
+    punho.acoes.volume(volume_para_porcento(valor));
     return dbus_message_new_method_return(pedido);
   }
   // Os DOUS MODOS (issue #62). Typo que não casa com a introspecção, e nome de
@@ -453,7 +451,7 @@ DBusMessage* assenta_propriedade(CasaDoMpris::Punho& punho, DBusMessage* pedido,
                                     "o Shuffle é um booleano");
     dbus_bool_t valor = FALSE;
     dbus_message_iter_get_basic(dentro, &valor);
-    punho.tocador.embaralhar(valor != FALSE);
+    punho.acoes.embaralhar(valor != FALSE);
     return dbus_message_new_method_return(pedido);
   }
   if (nome == "LoopStatus") {
@@ -467,7 +465,7 @@ DBusMessage* assenta_propriedade(CasaDoMpris::Punho& punho, DBusMessage* pedido,
     if (!modo.has_value())
       return dbus_message_new_error(pedido, DBUS_ERROR_INVALID_ARGS,
                                     "o LoopStatus é None, Track ou Playlist");
-    punho.tocador.repetir(*modo);
+    punho.acoes.repetir(*modo);
     return dbus_message_new_method_return(pedido);
   }
   return dbus_message_new_error(pedido, DBUS_ERROR_PROPERTY_READ_ONLY,
@@ -553,7 +551,7 @@ void responde_um(CasaDoMpris::Punho& punho, DBusMessage* pedido) {
   } else if (interface == kPropriedades) {
     resposta = responde_propriedades(punho, pedido, membro);
   } else if (interface == kRaiz || interface == kTocador) {
-    if (cumpre_metodo(membro, pedido, punho.tocador))
+    if (cumpre_metodo(membro, pedido, punho.acoes))
       resposta = dbus_message_new_method_return(pedido);
     else
       resposta = dbus_message_new_error(

@@ -33,10 +33,10 @@
 
 namespace mysong::tui {
 
-// As TRES abas, na ordem em que a fita as põe. São as palavras D'ELLE, e não
+// As QUATRO abas, na ordem em que a fita as põe. São as palavras D'ELLE, e não
 // as secções do navegador: ARTISTAS e ÁLBUNS não sobem ao cabeçalho, que a
 // linha é uma só e o agrupamento continua a um `o` de distancia.
-enum class Aba { MySong, Playlists, Download };
+enum class Aba { MySong, Favoritas, Playlists, Download };
 
 // secao_da_aba, a secção em que cada aba abre: MY SONG é o acervo plano,
 // PLAYLISTS é a lista das listas, DOWNLOAD é a busca na rede.
@@ -47,7 +47,7 @@ Secao secao_da_aba(Aba aba) noexcept;
 // de DENTRO da aba, e não salas á parte.
 Aba aba_da_secao(Secao secao) noexcept;
 
-// aba_seguinte, o Tab: MY SONG, PLAYLISTS, DOWNLOAD, e torna ao principio.
+// aba_seguinte, o Tab: MY SONG, IN LONE WITH, PLAYLISTS e DOWNLOAD.
 Aba aba_seguinte(Aba corrente) noexcept;
 
 // vista_seguinte, o `o` dentro das MY SONG: faixas, artistas, albuns, e torna
@@ -165,7 +165,8 @@ ftxui::Element elemento_do_cabecalho(const Retracto& retracto, Aba corrente,
                                      Focavel foco = Focavel::Pauta,
                                      std::size_t altura = 1,
                                      bool animacao_travada = false,
-                                     bool mostrar_animacao = false);
+                                     bool mostrar_animacao = false,
+                                     bool linha_do_tempo_no_cabecalho = true);
 
 // A ORDEM que o pintor dá á lousa quanto á chapa de UMA aba. Sahem TRES de
 // cada quadro, uma por aba e na ordem da fita, e nunca menos: aba que não tem

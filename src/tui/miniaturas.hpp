@@ -11,6 +11,8 @@
 
 namespace mysong::tui {
 
+bool rectangulos_se_cruzam(Rectangulo primeiro, Rectangulo segundo) noexcept;
+
 struct MiniaturaDaLista {
   std::string identidade;
   std::filesystem::path imagem;

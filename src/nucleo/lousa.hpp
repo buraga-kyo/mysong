@@ -217,6 +217,7 @@ class Lousa {
   bool recupera() noexcept;
   bool reexibe() noexcept;
   bool tem_imagens() const noexcept { return !identidades_.empty(); }
+  std::size_t geracao_do_processo() const noexcept { return geracao_do_processo_; }
 
   // empurra, uma ordem que NADA mostra, e que existe por uma MEDIÇÃO: o
   // Überzug++ (o 2.9.8 e o 2.9.10) não desenha a janella de UMA linha de
@@ -241,6 +242,7 @@ class Lousa {
  private:
   Parecer parecer_;
   bool vivo_ = false;
+  std::size_t geracao_do_processo_ = 0;
   bool recuperavel_ = false;
   std::chrono::steady_clock::time_point proxima_tentativa_{};
   int cano_ = -1;

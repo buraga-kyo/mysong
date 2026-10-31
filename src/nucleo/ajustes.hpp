@@ -93,6 +93,7 @@ inline constexpr std::size_t PARES_NO_MAXIMO = 256;
 struct Ajustes {
   Ajuste<std::filesystem::path> acervo;
   Ajuste<int> volume{VOLUME_DA_CASA, Origem::Padrao};
+  Ajuste<bool> retomar_sessao{true, Origem::Padrao};
   Ajuste<Fonte> fonte_da_busca{Fonte::YouTube, Origem::Padrao};
   Ajuste<std::size_t> baixas_simultaneas{OBREIROS_DA_BAIXA, Origem::Padrao};
   Ajuste<Sextantes> capa_sextantes{Sextantes::Auto, Origem::Padrao};

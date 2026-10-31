@@ -65,69 +65,69 @@ ftxui::Color cor(std::string_view token) {
 // pediu. O que prova é a cadeia, que diz ordem, guarnição e conta de uma vez.
 TEST_CASE("a fita sahe na ordem d'elle, egual á cadeia escripta á mão") {
   const ftxui::Screen tela = papel(
-      tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 167), 167);
+      tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 185), 185);
   // A conta, feita á mão (issue #134): as abas pedem 39 collunhas (11, 13 e 12
   // das palavras e as 3 setas), os botões 12 (3 cada e as 3 setas), e a ponta
   // direita 61 com o HELP. Ao MEIO ficam as 55 que sobram, do 51 ao 105.
   CHECK(pedaco(tela, 0, 15) == " \U000f075a MY 0 SONG's ");
   CHECK(pedaco(tela, 15, 1) == "\ue0b0");
-  CHECK(pedaco(tela, 16, 13) == " \U000f0cb8 PLAYLISTS ");
-  CHECK(pedaco(tela, 30, 12) == " \U000f01da DOWNLOAD ");
-  CHECK(pedaco(tela, 42, 1) == "\ue0b0");
-  CHECK(pedaco(tela, 43, 3) == " \U000f03e4 ");
-  CHECK(pedaco(tela, 47, 3) == " \U000f04ae ");
-  CHECK(pedaco(tela, 51, 3) == " \U000f04ad ");
-  CHECK(pedaco(tela, 54, 1) == "\ue0b0");
+  CHECK(pedaco(tela, 34, 13) == " \U000f0cb8 PLAYLISTS ");
+  CHECK(pedaco(tela, 48, 12) == " \U000f01da DOWNLOAD ");
+  CHECK(pedaco(tela, 60, 1) == "\ue0b0");
+  CHECK(pedaco(tela, 61, 3) == " \U000f03e4 ");
+  CHECK(pedaco(tela, 65, 3) == " \U000f04ae ");
+  CHECK(pedaco(tela, 69, 3) == " \U000f04ad ");
+  CHECK(pedaco(tela, 72, 1) == "\ue0b0");
   std::string tracos;
   for (int i = 0; i < 51; ++i) tracos += "\u2501";
-  CHECK(pedaco(tela, 55, 51) == tracos);
-  CHECK(pedaco(tela, 106, 1) == "\ue0b2");        // a seta de entrada da direita
-  CHECK(pedaco(tela, 107, 15) == " 00:19 / 03:09 ");
-  CHECK(pedaco(tela, 123, 8) == " \U000f057e 100% ");
+  CHECK(pedaco(tela, 73, 51) == tracos);
+  CHECK(pedaco(tela, 124, 1) == "\ue0b2");        // a seta de entrada da direita
+  CHECK(pedaco(tela, 125, 15) == " 00:19 / 03:09 ");
+  CHECK(pedaco(tela, 141, 8) == " \U000f057e 100% ");
   // O volume a TRES algarismos, enchido á esquerda: sem elle, cada `-` movia
   // as peças da direita uma collunha, e a onda com ellas.
   tui::Retracto baixo = tocando();
   baixo.volume = 95;
   CHECK(pedaco(papel(tui::elemento_do_cabecalho(baixo, tui::Aba::MySong, {},
-                                                167),
-                     167),
-               123, 8) == " \U000f057e  95% ");
-  CHECK(pedaco(tela, 132, 14) == " \U000f049d EMBARALHAR ");
-  CHECK(pedaco(tela, 147, 11) == " \U000f0456 REPETIR ");
-  CHECK(pedaco(tela, 158, 1) == "\ue0b2");
-  CHECK(pedaco(tela, 159, 8) == " \U000f02d7 HELP ");
+                                                185),
+                     185),
+               141, 8) == " \U000f057e  95% ");
+  CHECK(pedaco(tela, 150, 14) == " \U000f049d EMBARALHAR ");
+  CHECK(pedaco(tela, 165, 11) == " \U000f0456 REPETIR ");
+  CHECK(pedaco(tela, 176, 1) == "\ue0b2");
+  CHECK(pedaco(tela, 177, 8) == " \U000f02d7 HELP ");
   // E a linha FECHA a largura: nada sobra, e nada transborda.
-  CHECK(pedaco(tela, 0, 167) == pedaco(tela, 0, 200));
+  CHECK(pedaco(tela, 0, 185) == pedaco(tela, 0, 200));
 }
 
 TEST_CASE("a aba MY SONG mostra a quantidade real do retracto") {
   tui::Retracto retracto = tocando();
   retracto.acervo = 42;
   const ftxui::Screen tela = papel(
-      tui::elemento_do_cabecalho(retracto, tui::Aba::MySong, {}, 167), 167);
+      tui::elemento_do_cabecalho(retracto, tui::Aba::MySong, {}, 185), 185);
   CHECK(pedaco(tela, 0, 16) == " \U000f075a MY 42 SONG's ");
 }
 
 TEST_CASE("a linha fecha a largura exacta, e o meio toma o que sobra") {
-  // Em 120 as fixas pedem 51 e o HELP já não cabe (51 + 61 + 12 passa de 120):
+  // Em 138 as fixas pedem 51 e o HELP já não cabe (51 + 61 + 12 passa de 138):
   // ficam quatro peças á direita, 52 collunhas, e ao meio as 17 que sobram.
   const ftxui::Screen larga = papel(
-      tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 120), 120);
+      tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 138), 138);
   std::string tracos;
   for (int i = 0; i < 13; ++i) tracos += "\u2501";
-  CHECK(pedaco(larga, 55, 13) == tracos);
-  CHECK(pedaco(larga, 68, 1) == "\ue0b2");
-  CHECK(pedaco(larga, 69, 15) == " 00:19 / 03:09 ");
-  CHECK(pedaco(larga, 0, 120).find("REPETIR") != std::string::npos);
-  CHECK(pedaco(larga, 0, 120).find("HELP") == std::string::npos);
+  CHECK(pedaco(larga, 73, 13) == tracos);
+  CHECK(pedaco(larga, 86, 1) == "\ue0b2");
+  CHECK(pedaco(larga, 87, 15) == " 00:19 / 03:09 ");
+  CHECK(pedaco(larga, 0, 138).find("REPETIR") != std::string::npos);
+  CHECK(pedaco(larga, 0, 138).find("HELP") == std::string::npos);
   // Nada tocando, o botão diz TOCAR e a barra fica toda por andar: o nome do
   // que sôa já não mora aqui (issue #134), mora no painel.
   tui::Retracto parado;
   const ftxui::Screen quieta = papel(
-      tui::elemento_do_cabecalho(parado, tui::Aba::MySong, {}, 120), 120);
-  CHECK(pedaco(quieta, 43, 3) == " \U000f040a ");
-  CHECK(quieta.PixelAt(55, 0).foreground_color == cor(tk::line_dim));
-  CHECK(quieta.PixelAt(67, 0).foreground_color == cor(tk::line_dim));
+      tui::elemento_do_cabecalho(parado, tui::Aba::MySong, {}, 138), 138);
+  CHECK(pedaco(quieta, 61, 3) == " \U000f040a ");
+  CHECK(quieta.PixelAt(73, 0).foreground_color == cor(tk::line_dim));
+  CHECK(quieta.PixelAt(85, 0).foreground_color == cor(tk::line_dim));
 }
 
 
@@ -138,10 +138,10 @@ TEST_CASE("a conta da fita dá o que sobra ao meio, e a direita cede do fim") {
   const auto conta = [&](std::size_t larga) {
     return tui::conta_da_fita(larga, 51, direita);
   };
-  CHECK(conta(167).quantas == 5);
-  CHECK(conta(167).meio == 55);
+  CHECK(conta(185).quantas == 5);
+  CHECK(conta(185).meio == 73);
   // A somma FECHA a largura: sem isto, a fita deixaria vão ou transbordaria.
-  for (const std::size_t larga : {79, 88, 100, 103, 115, 124, 166, 167, 200}) {
+  for (const std::size_t larga : {79, 88, 100, 103, 115, 124, 166, 185, 200}) {
     const tui::ContaDaFita c = conta(larga);
     CHECK(51 + c.meio + direita[c.quantas] == larga);
     CHECK(c.meio >= tui::MEIO_MINIMO);
@@ -161,26 +161,26 @@ TEST_CASE("a conta da fita dá o que sobra ao meio, e a direita cede do fim") {
   CHECK(conta(60).meio == 9);
   CHECK(conta(51).meio == 0);
   CHECK(conta(40).meio == 0);
-  CHECK(tui::conta_da_fita(167, 51, {}).quantas == 0);
+  CHECK(tui::conta_da_fita(185, 51, {}).quantas == 0);
 }
 
 // AS CAIXAS na ordem d'elle (issue #134): as abas principiam na primeira
 // collunha, os botões colam-se a ellas, e o meio toma do 51 ao 105.
 TEST_CASE("as caixas seguem a ordem da fita, e a da palavra sahe da do segmento") {
   tui::CaixasDoCabecalho caixas;
-  papel(tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 167,
+  papel(tui::elemento_do_cabecalho(tocando(), tui::Aba::MySong, {}, 185,
                                    &caixas, tui::Focavel::Pauta, 2),
-        167, 2);
+        185, 2);
   CHECK(caixas.aba_mysong.x_min == 0);
   CHECK(caixas.aba_mysong.x_max == 14);
-  CHECK(caixas.aba_playlists.x_min == 16);
-  CHECK(caixas.aba_download.x_max == 41);
-  CHECK(caixas.botao_tocar.x_min == 43);
-  CHECK(caixas.botao_seguinte.x_max == 53);
-  CHECK(caixas.trilho.x_min == 55);
-  CHECK(caixas.trilho.x_max == 105);
-  CHECK(caixas.tempo.x_min == 107);
-  CHECK(caixas.ajuda.x_max == 166);
+  CHECK(caixas.aba_playlists.x_min == 34);
+  CHECK(caixas.aba_download.x_max == 59);
+  CHECK(caixas.botao_tocar.x_min == 61);
+  CHECK(caixas.botao_seguinte.x_max == 71);
+  CHECK(caixas.trilho.x_min == 73);
+  CHECK(caixas.trilho.x_max == 123);
+  CHECK(caixas.tempo.x_min == 125);
+  CHECK(caixas.ajuda.x_max == 184);
   // A caixa do segmento tem as fileiras que a fita tem, e a da palavra tira as
   // suas d'ella: é d'ahi que a chapa em XIROD nasce.
   CHECK(caixas.aba_mysong.y_min == 0);
@@ -194,24 +194,24 @@ TEST_CASE("as caixas seguem a ordem da fita, e a da palavra sahe da do segmento"
 // nas duas fileiras, e o rotulo em mono na de CIMA.
 TEST_CASE("a fita alta pinta o fundo nas duas linhas e o rotulo na de cima") {
   const ftxui::Screen tela =
-      papel(tui::elemento_do_cabecalho(tocando(), tui::Aba::Playlists, {}, 167,
+      papel(tui::elemento_do_cabecalho(tocando(), tui::Aba::Playlists, {}, 185,
                                        nullptr, tui::Focavel::Pauta, 2),
-            167, 2);
-  CHECK(pedaco(tela, 16, 13, 0) == " \U000f0cb8 PLAYLISTS ");
-  CHECK(pedaco(tela, 16, 13, 1) == "             ");
+            185, 2);
+  CHECK(pedaco(tela, 34, 13, 0) == " \U000f0cb8 PLAYLISTS ");
+  CHECK(pedaco(tela, 34, 13, 1) == "             ");
   // O FUNDO é o mesmo nas duas fileiras, peça por peça: aba corrente, aba
   // apagada, botão, meio e ponta direita.
   for (const int x : {18, 2, 44, 70, 145})
     CHECK(tela.PixelAt(x, 1).background_color ==
           tela.PixelAt(x, 0).background_color);
-  CHECK(tela.PixelAt(18, 1).background_color == cor(tk::launcher_glow));
-  CHECK(tela.PixelAt(44, 1).background_color == cor(tk::panel_hi));
-  CHECK(tela.PixelAt(70, 1).background_color == cor(tk::panel));
+  CHECK(tela.PixelAt(36, 1).background_color == cor(tk::launcher_glow));
+  CHECK(tela.PixelAt(62, 1).background_color == cor(tk::panel_hi));
+  CHECK(tela.PixelAt(88, 1).background_color == cor(tk::panel));
   // E a seta da junção repete-se em baixo, senão os dous fundos encostavam-se
   // em quadrado e a emenda via-se.
   CHECK(pedaco(tela, 15, 1, 1) == "\ue0b0");
-  CHECK(pedaco(tela, 54, 1, 1) == "\ue0b0");
-  CHECK(pedaco(tela, 106, 1, 1) == "\ue0b2");
+  CHECK(pedaco(tela, 72, 1, 1) == "\ue0b0");
+  CHECK(pedaco(tela, 124, 1, 1) == "\ue0b2");
 }
 
 // AS TINTAS. A aba corrente é BLOCO SOLIDO, v600 com texto v50, que é o gesto do
@@ -219,42 +219,42 @@ TEST_CASE("a fita alta pinta o fundo nas duas linhas e o rotulo na de cima") {
 // raised do chrome. O modo aceso é glow_core, e o apagado é text_muted.
 TEST_CASE("a aba corrente sahe em bloco solido, e as outras no repouso") {
   const ftxui::Screen tela = papel(
-      tui::elemento_do_cabecalho(tocando(), tui::Aba::Playlists, {}, 167), 167);
-  CHECK(tela.PixelAt(18, 0).background_color == cor(tk::launcher_glow));
-  CHECK(tela.PixelAt(18, 0).foreground_color == cor(tk::vacuo));
+      tui::elemento_do_cabecalho(tocando(), tui::Aba::Playlists, {}, 185), 185);
+  CHECK(tela.PixelAt(36, 0).background_color == cor(tk::launcher_glow));
+  CHECK(tela.PixelAt(36, 0).foreground_color == cor(tk::vacuo));
   CHECK(tela.PixelAt(2, 0).background_color == cor(tk::raised));
   CHECK(tela.PixelAt(2, 0).foreground_color == cor(tk::text_primary));
-  CHECK(tela.PixelAt(32, 0).background_color == cor(tk::raised));
+  CHECK(tela.PixelAt(50, 0).background_color == cor(tk::raised));
   // Os botões vestem panel_hi com o glifo em glow_core: é o glow CONTIDO da
   // regra da Casa, que accende no que TOCA e nunca no fundo todo.
-  CHECK(tela.PixelAt(44, 0).background_color == cor(tk::panel_hi));
-  CHECK(tela.PixelAt(44, 0).foreground_color == cor(tk::launcher_glow));
+  CHECK(tela.PixelAt(62, 0).background_color == cor(tk::panel_hi));
+  CHECK(tela.PixelAt(62, 0).foreground_color == cor(tk::launcher_glow));
   // O meio veste `panel`, que é o degrau de fundo, e não o da fita: o meio é
   // o chão, e as peças pousam n'elle. E o remate da esquerda assenta no mesmo
   // panel, e não em preto.
-  CHECK(tela.PixelAt(70, 0).background_color == cor(tk::panel));
-  CHECK(tela.PixelAt(54, 0).background_color == cor(tk::panel));
-  CHECK(tela.PixelAt(106, 0).background_color == cor(tk::panel));
+  CHECK(tela.PixelAt(88, 0).background_color == cor(tk::panel));
+  CHECK(tela.PixelAt(72, 0).background_color == cor(tk::panel));
+  CHECK(tela.PixelAt(124, 0).background_color == cor(tk::panel));
 }
 
 
 TEST_CASE("o modo aceso accende, e o apagado guarda o logar sem sommir") {
   tui::Retracto posto = tocando();
   const ftxui::Screen quieto =
-      papel(tui::elemento_do_cabecalho(posto, tui::Aba::MySong, {}, 167), 167);
-  CHECK(quieto.PixelAt(134, 0).foreground_color == cor(tk::text_muted));
-  CHECK(quieto.PixelAt(149, 0).foreground_color == cor(tk::text_muted));
+      papel(tui::elemento_do_cabecalho(posto, tui::Aba::MySong, {}, 185), 185);
+  CHECK(quieto.PixelAt(152, 0).foreground_color == cor(tk::text_muted));
+  CHECK(quieto.PixelAt(167, 0).foreground_color == cor(tk::text_muted));
   posto.embaralhado = true;
   posto.repeticao = nu::Repeticao::Uma;
   const ftxui::Screen aceso =
-      papel(tui::elemento_do_cabecalho(posto, tui::Aba::MySong, {}, 167), 167);
-  CHECK(aceso.PixelAt(134, 0).foreground_color == cor(tk::glow_core));
-  CHECK(aceso.PixelAt(149, 0).foreground_color == cor(tk::glow_core));
+      papel(tui::elemento_do_cabecalho(posto, tui::Aba::MySong, {}, 185), 185);
+  CHECK(aceso.PixelAt(152, 0).foreground_color == cor(tk::glow_core));
+  CHECK(aceso.PixelAt(167, 0).foreground_color == cor(tk::glow_core));
   // A collunha é a MESMA: o segmento apagado guarda o logar do aceso, e o nome
   // da faixa não salta de sitio quando o operador tecla `z`.
-  CHECK(pedaco(aceso, 132, 14) == " \U000f049d EMBARALHAR ");
+  CHECK(pedaco(aceso, 150, 14) == " \U000f049d EMBARALHAR ");
   // E a repetição de UMA troca o glifo, sem mudar a palavra nem a largura.
-  CHECK(pedaco(aceso, 147, 11) == " \U000f0458 REP: 1  ");
+  CHECK(pedaco(aceso, 165, 11) == " \U000f0458 REP: 1  ");
 }
 
 TEST_CASE("as tres teclas de algarismo vão á aba que dizem") {
@@ -275,7 +275,7 @@ TEST_CASE("as tres teclas de algarismo vão á aba que dizem") {
   // Tecla alheia é ALHEIA, e é isso que faz o atalho de sempre valer: o `q`, o
   // espaço e as setas seguem á taboada do commando e fazem o que sempre fizeram.
   const ftxui::Event alheias[6] = {
-      ftxui::Event::Character('4'), ftxui::Event::Character('q'),
+       ftxui::Event::Character('q'),
       ftxui::Event::Character(' '), ftxui::Event::ArrowLeft,
       ftxui::Event::Return,         ftxui::Event::Custom};
   for (const ftxui::Event& qual : alheias)
@@ -283,12 +283,12 @@ TEST_CASE("as tres teclas de algarismo vão á aba que dizem") {
 }
 
 TEST_CASE("o Tab cycla as tres abas e torna ao principio") {
-  CHECK(tui::aba_seguinte(tui::Aba::MySong) == tui::Aba::Playlists);
+  CHECK(tui::aba_seguinte(tui::Aba::MySong) == tui::Aba::Favoritas);
   CHECK(tui::aba_seguinte(tui::Aba::Playlists) == tui::Aba::Download);
   CHECK(tui::aba_seguinte(tui::Aba::Download) == tui::Aba::MySong);
   // Tres Tabs tornam ao ponto de partida: a fita não tem ponta que prenda.
   tui::Aba onde = tui::Aba::Playlists;
-  for (int i = 0; i < 3; ++i) onde = tui::aba_seguinte(onde);
+  for (int i = 0; i < 4; ++i) onde = tui::aba_seguinte(onde);
   CHECK(onde == tui::Aba::Playlists);
 }
 
@@ -345,33 +345,33 @@ TEST_CASE("o meio anda em v600, e o que falta fica em line_dim") {
   meio.duracao = 100.0;
   tui::CaixasDoCabecalho caixas;
   const ftxui::Screen tela = papel(
-      tui::elemento_do_cabecalho(meio, tui::Aba::MySong, {}, 167, &caixas), 167);
+      tui::elemento_do_cabecalho(meio, tui::Aba::MySong, {}, 185, &caixas), 185);
   const int andadas = static_cast<int>(tui::enchimento(50.0, 100.0, 51));
   CHECK(andadas >= 25);
   CHECK(andadas <= 26);
-  CHECK(tela.PixelAt(55, 0).foreground_color == cor(tk::v600));
-  CHECK(tela.PixelAt(55 + andadas - 1, 0).foreground_color == cor(tk::v600));
-  CHECK(tela.PixelAt(55 + andadas, 0).foreground_color == cor(tk::line_dim));
-  CHECK(tela.PixelAt(105, 0).foreground_color == cor(tk::line_dim));
+  CHECK(tela.PixelAt(73, 0).foreground_color == cor(tk::v600));
+  CHECK(tela.PixelAt(73 + andadas - 1, 0).foreground_color == cor(tk::v600));
+  CHECK(tela.PixelAt(73 + andadas, 0).foreground_color == cor(tk::line_dim));
+  CHECK(tela.PixelAt(123, 0).foreground_color == cor(tk::line_dim));
   // No principio da faixa cella alguma anda, e no fim andam todas.
   tui::Retracto principio = tocando();
   principio.posicao = 0.0;
-  CHECK(papel(tui::elemento_do_cabecalho(principio, tui::Aba::MySong, {}, 167),
-              167)
-            .PixelAt(55, 0)
+  CHECK(papel(tui::elemento_do_cabecalho(principio, tui::Aba::MySong, {}, 185),
+              185)
+            .PixelAt(73, 0)
             .foreground_color == cor(tk::line_dim));
   tui::Retracto fim = tocando();
   fim.posicao = fim.duracao;
-  CHECK(papel(tui::elemento_do_cabecalho(fim, tui::Aba::MySong, {}, 167), 167)
-            .PixelAt(105, 0)
+  CHECK(papel(tui::elemento_do_cabecalho(fim, tui::Aba::MySong, {}, 185), 185)
+            .PixelAt(123, 0)
             .foreground_color == cor(tk::v600));
   // Com o FOCO no meio, o andado accende em glow_core, e o que falta fica.
   const ftxui::Screen aceso =
-      papel(tui::elemento_do_cabecalho(meio, tui::Aba::MySong, {}, 167, nullptr,
+      papel(tui::elemento_do_cabecalho(meio, tui::Aba::MySong, {}, 185, nullptr,
                                        tui::Focavel::Trilho),
-            167);
-  CHECK(aceso.PixelAt(55, 0).foreground_color == cor(tk::glow_core));
-  CHECK(aceso.PixelAt(105, 0).foreground_color == cor(tk::line_dim));
+            185);
+  CHECK(aceso.PixelAt(73, 0).foreground_color == cor(tk::glow_core));
+  CHECK(aceso.PixelAt(123, 0).foreground_color == cor(tk::line_dim));
 }
 
 TEST_CASE("não cabendo, as peças da direita cedem o logar INTEIRAS") {
@@ -386,19 +386,19 @@ TEST_CASE("não cabendo, as peças da direita cedem o logar INTEIRAS") {
                         static_cast<int>(larga)),
                   0, static_cast<int>(larga));
   };
-  CHECK(linha_em(128).find("HELP") != std::string::npos);
-  CHECK(linha_em(127).find("HELP") == std::string::npos);
-  CHECK(linha_em(119).find("REPETIR") != std::string::npos);
-  CHECK(linha_em(118).find("REPETIR") == std::string::npos);
-  CHECK(linha_em(107).find("EMBARALHAR") != std::string::npos);
-  CHECK(linha_em(106).find("EMBARALHAR") == std::string::npos);
-  CHECK(linha_em(92).find("100%") != std::string::npos);
-  CHECK(linha_em(91).find("100%") == std::string::npos);
-  CHECK(linha_em(83).find("00:19") != std::string::npos);
-  CHECK(linha_em(82).find("00:19") == std::string::npos);
+  CHECK(linha_em(146).find("HELP") != std::string::npos);
+  CHECK(linha_em(145).find("HELP") == std::string::npos);
+  CHECK(linha_em(137).find("REPETIR") != std::string::npos);
+  CHECK(linha_em(136).find("REPETIR") == std::string::npos);
+  CHECK(linha_em(125).find("EMBARALHAR") != std::string::npos);
+  CHECK(linha_em(124).find("EMBARALHAR") == std::string::npos);
+  CHECK(linha_em(110).find("100%") != std::string::npos);
+  CHECK(linha_em(109).find("100%") == std::string::npos);
+  CHECK(linha_em(101).find("00:19") != std::string::npos);
+  CHECK(linha_em(100).find("00:19") == std::string::npos);
   // As tres ABAS e os botões ficam em toda largura: ellas são a navegação, e
   // navegação que sommisse deixaria o operador sem porta para a secção seguinte.
-  for (const std::size_t larga : {78, 88, 123, 167}) {
+  for (const std::size_t larga : {78, 88, 123, 185}) {
     CHECK(linha_em(larga).find("MY 0 SONG's") != std::string::npos);
     CHECK(linha_em(larga).find("DOWNLOAD") != std::string::npos);
   }
@@ -412,12 +412,12 @@ TEST_CASE("o segmento do volume diz MUDO, e nas mesmas oito collunhas") {
   calado.volume = 70;
   calado.mudo = true;
   const ftxui::Screen tela = papel(
-      tui::elemento_do_cabecalho(calado, tui::Aba::MySong, {}, 167), 167);
-  CHECK(pedaco(tela, 123, 8) == " \U000f075f MUDO ");
-  CHECK(tela.PixelAt(125, 0).foreground_color == cor(tk::glow_hot));
+      tui::elemento_do_cabecalho(calado, tui::Aba::MySong, {}, 185), 185);
+  CHECK(pedaco(tela, 141, 8) == " \U000f075f MUDO ");
+  CHECK(tela.PixelAt(143, 0).foreground_color == cor(tk::glow_hot));
   // A conta da fita NÃO anda: o EMBARALHAR fica na collunha em que ficava com o
   // numero, e o nome da faixa com elle.
-  CHECK(pedaco(tela, 132, 14) == " \U000f049d EMBARALHAR ");
+  CHECK(pedaco(tela, 150, 14) == " \U000f049d EMBARALHAR ");
 
   // E o volume ZERO por escolha do operador segue a mostrar o numero: sómente a
   // ordem de calar diz a palavra, que são duas cousas differentes e a fita não
@@ -425,9 +425,9 @@ TEST_CASE("o segmento do volume diz MUDO, e nas mesmas oito collunhas") {
   tui::Retracto no_zero = tocando();
   no_zero.volume = 0;
   const ftxui::Screen quieto = papel(
-      tui::elemento_do_cabecalho(no_zero, tui::Aba::MySong, {}, 167), 167);
-  CHECK(pedaco(quieto, 123, 8) == " \U000f075f   0% ");
-  CHECK(quieto.PixelAt(125, 0).foreground_color == cor(tk::text_muted));
+      tui::elemento_do_cabecalho(no_zero, tui::Aba::MySong, {}, 185), 185);
+  CHECK(pedaco(quieto, 141, 8) == " \U000f075f   0% ");
+  CHECK(quieto.PixelAt(143, 0).foreground_color == cor(tk::text_muted));
 }
 
 //   Da lavra do eminente Doutor BURAGA KYO., buraga-kyo ✒

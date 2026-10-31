@@ -57,6 +57,7 @@ inline constexpr int kCaudaDoRotulo = 1;
 
 Secao secao_da_aba(Aba aba) noexcept {
   switch (aba) {
+    case Aba::Favoritas: return Secao::Favoritas;
     case Aba::Playlists: return Secao::Rois;
     case Aba::Download: return Secao::Rede;
     case Aba::MySong: break;
@@ -68,6 +69,7 @@ Aba aba_da_secao(Secao secao) noexcept {
   switch (secao) {
     case Secao::Rois:
     case Secao::NoRol: return Aba::Playlists;
+    case Secao::Favoritas: return Aba::Favoritas;
     case Secao::Rede:
     case Secao::Lista: return Aba::Download;
     case Secao::Busca:
@@ -80,7 +82,8 @@ Aba aba_da_secao(Secao secao) noexcept {
 
 Aba aba_seguinte(Aba corrente) noexcept {
   switch (corrente) {
-    case Aba::MySong: return Aba::Playlists;
+    case Aba::MySong: return Aba::Favoritas;
+    case Aba::Favoritas: return Aba::Playlists;
     case Aba::Playlists: return Aba::Download;
     case Aba::Download: break;
   }
@@ -99,6 +102,7 @@ Secao vista_seguinte(Secao corrente, bool ha_artista) noexcept {
     case Secao::Rede:
     case Secao::Rois:
     case Secao::NoRol:
+    case Secao::Favoritas:
     case Secao::Lista: break;
   }
   return Secao::Busca;
@@ -115,6 +119,7 @@ std::string nome_da_vista(Secao secao) {
     case Secao::Rede:
     case Secao::Rois:
     case Secao::NoRol:
+    case Secao::Favoritas:
     case Secao::Lista: break;
   }
   return {};
@@ -126,14 +131,14 @@ std::string nome_da_vista(Secao secao) {
 // continuar a valer sem se repetir n'este arquivo.
 OrdemDaAba ordem_da_aba(const ftxui::Event& tecla) noexcept {
   namespace f = ftxui;
+  if (tecla == f::Event::Character('4')) return {GestoDaAba::Vai, Aba::Favoritas};
   if (tecla == f::Event::Character('1')) return {GestoDaAba::Vai, Aba::MySong};
   if (tecla == f::Event::Character('2'))
     return {GestoDaAba::Vai, Aba::Playlists};
   if (tecla == f::Event::Character('3'))
     return {GestoDaAba::Vai, Aba::Download};
-  // O Shift+Tab cycla com o Tab, e não para traz: havendo tres abas, andar ao
-  // contrario poupa um toque n'uma d'ellas, e tecla morta é peor que atalho
-  // que se repete. É a mesma razão por que elles abriam juntos a barra.
+  // As duas teclas pedem passagem entre abas. A janella lê o sentido:
+  // Tab avança uma; Shift+Tab percorre as tres restantes para voltar uma.
   if (tecla == f::Event::Tab || tecla == f::Event::TabReverse)
     return {GestoDaAba::Cycla, Aba::MySong};
   if (tecla == f::Event::Character('o'))
@@ -252,6 +257,7 @@ PinturaDaAba pintura_da_aba(EstadoDaAba estado) noexcept {
 
 std::string palavra_da_aba(Aba aba, std::size_t quantas) {
   switch (aba) {
+    case Aba::Favoritas: return "IN LONE WITH";
     case Aba::Playlists: return "PLAYLISTS";
     case Aba::Download: return "DOWNLOAD";
     case Aba::MySong: break;
@@ -266,6 +272,7 @@ std::string rotulo_da_aba(Aba aba, std::size_t quantas) {
   // o que faz a caixa da palavra sahir da do segmento por subtracção.
   std::string_view glifo = kNota;
   switch (aba) {
+    case Aba::Favoritas: glifo = "⚡"; break;
     case Aba::Playlists: glifo = kListas; break;
     case Aba::Download: glifo = kBaixa; break;
     case Aba::MySong: break;
@@ -282,6 +289,7 @@ ftxui::Box caixa_da_palavra(const ftxui::Box& segmento) noexcept {
 
 std::string_view identidade_da_chapa(Aba aba) noexcept {
   switch (aba) {
+    case Aba::Favoritas: return "aba_favoritas";
     case Aba::Playlists: return "aba_playlists";
     case Aba::Download: return "aba_download";
     case Aba::MySong: break;
@@ -295,6 +303,7 @@ namespace {
 // que peça nova nas caixas deslocaria o indice em silencio.
 const ftxui::Box& caixa_do_segmento(const CaixasDoCabecalho& caixas, Aba aba) {
   switch (aba) {
+    case Aba::Favoritas: return caixas.aba_favoritas;
     case Aba::Playlists: return caixas.aba_playlists;
     case Aba::Download: return caixas.aba_download;
     case Aba::MySong: break;
@@ -309,8 +318,8 @@ std::vector<ChapaDaAba> ordens_das_chapas(const CaixasDoCabecalho& caixas,
                                           bool foco_dentro,
                                           const Aba* com_foco) {
   std::vector<ChapaDaAba> ordens;
-  ordens.reserve(3);
-  for (const Aba aba : {Aba::MySong, Aba::Playlists, Aba::Download}) {
+  ordens.reserve(4);
+  for (const Aba aba : {Aba::MySong, Aba::Favoritas, Aba::Playlists, Aba::Download}) {
     ChapaDaAba ordem;
     ordem.aba = aba;
     // O FOCO ganha da corrente: elle diz onde o dedo está, e a corrente diz
@@ -319,7 +328,8 @@ std::vector<ChapaDaAba> ordens_das_chapas(const CaixasDoCabecalho& caixas,
                        ? EstadoDaAba::ComFoco
                    : aba == corrente ? EstadoDaAba::Corrente
                                      : EstadoDaAba::Apagada;
-    const ftxui::Box palavra = caixa_da_palavra(caixa_do_segmento(caixas, aba));
+    ftxui::Box palavra = caixa_da_palavra(caixa_do_segmento(caixas, aba));
+    if (aba == Aba::Favoritas) ++palavra.x_min;
     // As tres condições são de CONJUNCÇÃO, e nenhuma sobra: sem letreiro não
     // ha chapa, o foco fóra manda tirar, e caixa por pintar não tem canto.
     ordem.poe =
@@ -353,7 +363,8 @@ nucleo::PedidoDaChapa pedido_da_chapa(const ChapaDaAba& ordem) {
 }
 
 EstadoDaAba estado_da_aba(Aba qual, Aba corrente, Focavel foco) noexcept {
-  const Focavel d_ella = qual == Aba::Playlists ? Focavel::AbaPlaylists
+  const Focavel d_ella = qual == Aba::Favoritas ? Focavel::AbaFavoritas
+                         : qual == Aba::Playlists ? Focavel::AbaPlaylists
                          : qual == Aba::Download ? Focavel::AbaDownload
                                                  : Focavel::AbaMySong;
   if (foco == d_ella) return EstadoDaAba::ComFoco;
@@ -363,6 +374,7 @@ EstadoDaAba estado_da_aba(Aba qual, Aba corrente, Focavel foco) noexcept {
 std::optional<Aba> aba_com_foco(Focavel foco) noexcept {
   switch (foco) {
     case Focavel::AbaMySong: return Aba::MySong;
+    case Focavel::AbaFavoritas: return Aba::Favoritas;
     case Focavel::AbaPlaylists: return Aba::Playlists;
     case Focavel::AbaDownload: return Aba::Download;
     // As demais peças focaveis não são abas, e o vazio é o que o
@@ -400,7 +412,7 @@ namespace {
 Fita fita_da_esquerda(Aba corrente, Focavel foco, bool tocando,
                       std::size_t quantas) {
   Fita fita(Sentido::Dextra);
-  for (const Aba qual : {Aba::MySong, Aba::Playlists, Aba::Download}) {
+  for (const Aba qual : {Aba::MySong, Aba::Favoritas, Aba::Playlists, Aba::Download}) {
     const EstadoDaAba estado = estado_da_aba(qual, corrente, foco);
     fita.junta({rotulo_da_aba(qual, quantas), fundo_da_aba(estado),
                 tinta_da_aba(estado)});
@@ -490,7 +502,7 @@ Fita fita_da_direita(const std::vector<Segmento>& segs, std::size_t quantas) {
 // Punho nullo em toda a lista quer dizer «esta chamada não quer saber».
 std::vector<ftxui::Box*> caixas_da_esquerda(CaixasDoCabecalho* c) {
   if (c == nullptr) return {};
-  return {&c->aba_mysong,  &c->aba_playlists,  &c->aba_download,
+  return {&c->aba_mysong, &c->aba_favoritas, &c->aba_playlists,  &c->aba_download,
           &c->botao_tocar, &c->botao_anterior, &c->botao_seguinte};
 }
 std::vector<ftxui::Box*> caixas_da_direita(CaixasDoCabecalho* c,
@@ -552,7 +564,7 @@ ftxui::Element elemento_do_cabecalho(const Retracto& retracto, Aba corrente,
                                      std::size_t largura,
                                      CaixasDoCabecalho* caixas, Focavel foco,
                                      std::size_t altura, bool animacao_travada,
-                                     bool mostrar_animacao) {
+                                     bool mostrar_animacao, bool linha_do_tempo_no_cabecalho) {
   // Esvaziam-se á entrada, e antes de toda sahida antecipada: linha que se não
   // pintou não ha de deixar caixa do quadro anterior a apanhar cliques.
   if (caixas != nullptr) *caixas = CaixasDoCabecalho();
@@ -576,6 +588,8 @@ ftxui::Element elemento_do_cabecalho(const Retracto& retracto, Aba corrente,
            {elemento_da_aba(Aba::MySong,
                             estado_da_aba(Aba::MySong, corrente, foco), altura,
                             retracto.acervo),
+            elemento_da_aba(Aba::Favoritas,
+                            estado_da_aba(Aba::Favoritas, corrente, foco), altura),
             elemento_da_aba(Aba::Playlists,
                             estado_da_aba(Aba::Playlists, corrente, foco),
                             altura),
@@ -583,8 +597,10 @@ ftxui::Element elemento_do_cabecalho(const Retracto& retracto, Aba corrente,
                             estado_da_aba(Aba::Download, corrente, foco),
                             altura)},
            altura),
-       elemento_do_meio(retracto, onda, conta.meio, foco == Focavel::Trilho,
-                        caixas != nullptr ? &caixas->trilho : nullptr, altura),
+       linha_do_tempo_no_cabecalho
+           ? elemento_do_meio(retracto, onda, conta.meio, foco == Focavel::Trilho,
+                             caixas != nullptr ? &caixas->trilho : nullptr, altura)
+           : ftxui::filler() | ftxui::size(ftxui::WIDTH, ftxui::EQUAL, static_cast<int>(conta.meio)),
        pintar_fita(direita.compor(), caixas_da_direita(caixas, mostrar_animacao),
                    {}, altura)});
 }

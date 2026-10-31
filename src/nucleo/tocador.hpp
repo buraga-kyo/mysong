@@ -55,11 +55,38 @@ struct Retracto {
   bool embaralhado = false;
   Repeticao repeticao = Repeticao::Nenhuma;
   std::uint64_t reproducao = 0;
+  std::uint64_t revisao_das_prioridades = 0;
+  std::size_t prioridades_pendentes = 0;
+  bool tocando_prioridade = false;
 };
+
+// A lista de caminhos e a revisão são do MESMO instante. Quem retira um pedido
+// precisa devolver esta revisão; se a musica avançou, recusa-se em vez de tirar
+// outro pedido que herdou a posição. A faixa já em curso não entra nos pendentes.
+struct RetractoDasPrioridades {
+  std::vector<std::string> caminhos;
+  std::uint64_t revisao = 0;
+  bool tocando_prioridade = false;
+};
+
+// Dez annos de segundos é mais que uma gravação usual e cabe nas contas da
+// tela. O limite é do estado persistido: lixo numerico não vira conversão
+// fóra de faixa em minutos, pixels ou indices depois da leitura do arquivo.
+inline constexpr double SEGUNDOS_DA_SESSAO_NO_MAXIMO = 10.0 * 365 * 24 * 60 * 60;
+struct EstadoDaSessao {
+  EstadoDaFila fila;
+  double posicao = 0;
+  double duracao = 0;
+};
+bool estado_da_sessao_valido(const EstadoDaSessao& estado);
 
 class Tocador {
  public:
   explicit Tocador(Motor& motor) noexcept;
+  EstadoDaSessao sessao() const;
+  // Arranque silencioso: só acceita tocador vazio e parado. A restauração
+  // prepara a eleição pausada e não chama tocar no motor. Retomar carregará.
+  bool restaura_sessao(EstadoDaSessao estado);
 
   Tocador(const Tocador&) = delete;
   Tocador& operator=(const Tocador&) = delete;
@@ -96,12 +123,18 @@ class Tocador {
   // Andam pela fila e mandam tocar a faixa nova. Falso na borda, e ahi NADA se
   // manda ao motor: a faixa que tocava continua a tocar.
   bool proxima();
+  bool tocar_a_seguir(const std::string& caminho_da_faixa);
+  RetractoDasPrioridades prioridades() const;
+  bool retirar_da_prioridade(std::size_t indice_do_pedido, std::uint64_t revisao_esperada);
+  bool limpar_prioridades(std::uint64_t revisao_esperada);
   bool anterior();
 
   bool pausar();
   bool retomar();
   bool buscar(double segundos);
   bool volume(int porcento);
+  bool equalizar(const GanhosDoEqualizador& ganhos);
+  GanhosDoEqualizador equalizacao() const;
 
   // ── O MUDO (issue #106). Alternar de UMA tomada, como os dous modos: o
   // volume GUARDA-SE onde já estava, e o que vae a zero é o motor. Guardá-lo
@@ -138,6 +171,7 @@ class Tocador {
   void annuncia(Aviso aviso, std::string razao = {});
   void assenta_estado(Estado novo);
   bool tocar_corrente_trancado();
+  bool retoma_sessao_trancado();
 
   // A TRANCA (issue #50): todo punho publico a toma, e é ella que faz o
   // tocador chamavel de mais de um fio sem corrida. O pregão sahe com ella
@@ -148,10 +182,13 @@ class Tocador {
   Fila fila_;
   Estado estado_ = Estado::Parado;
   int volume_ = 100;
+  GanhosDoEqualizador equalizacao_{};
   bool mudo_ = false;
   bool audio_separado_ = false;
   bool mistura_silenciosa_ = false;
   double ultima_posicao_ = 0.0;
+  bool sessao_aguardando_retoma_ = false;
+  double duracao_da_sessao_ = 0.0;
   std::uint64_t reproducao_ = 0;
   FonteDeBandas* fonte_ = nullptr;  // emprestada, e nullo é caso legitimo
 

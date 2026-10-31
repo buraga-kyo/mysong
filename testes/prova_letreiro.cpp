@@ -202,11 +202,11 @@ TEST_CASE("as tres ordens de chapa sahem do quadro do cabeçalho") {
   papel(&caixas, tui::Aba::Playlists);
   const std::vector<tui::ChapaDaAba> ordens =
       tui::ordens_das_chapas(caixas, tui::Aba::Playlists, true, true);
-  REQUIRE(ordens.size() == 3);
+  REQUIRE(ordens.size() == 4);
   CHECK(ordens[0].aba == tui::Aba::MySong);
   CHECK(ordens[0].estado == tui::EstadoDaAba::Apagada);
-  CHECK(ordens[1].estado == tui::EstadoDaAba::Corrente);
-  CHECK(ordens[2].estado == tui::EstadoDaAba::Apagada);
+  CHECK(ordens[2].estado == tui::EstadoDaAba::Corrente);
+  CHECK(ordens[1].estado == tui::EstadoDaAba::Apagada);
   CHECK(ordens[0].collunha == 3);
   for (const tui::ChapaDaAba& ordem : ordens) {
     CHECK(ordem.poe);
@@ -223,7 +223,7 @@ TEST_CASE("as tres ordens de chapa sahem do quadro do cabeçalho") {
   // O foco da issue irmã ganha da corrente, e a aba focada accende n'elle.
   const tui::Aba focada = tui::Aba::Playlists;
   CHECK(tui::ordens_das_chapas(caixas, tui::Aba::Playlists, true, true,
-                               &focada)[1]
+                               &focada)[2]
             .estado == tui::EstadoDaAba::ComFoco);
 }
 
@@ -290,7 +290,7 @@ TEST_CASE("na fita do pé a chapa parte da fileira de cima e toma as duas") {
   papel(&caixas, tui::Aba::MySong, 2);
   const std::vector<tui::ChapaDaAba> ordens =
       tui::ordens_das_chapas(caixas, tui::Aba::MySong, true, true);
-  REQUIRE(ordens.size() == 3);
+  REQUIRE(ordens.size() == 4);
   for (const tui::ChapaDaAba& ordem : ordens) {
     REQUIRE(ordem.poe);
     // A de CIMA, e não a de baixo: a chapa que partisse da segunda cobriria o
