@@ -111,17 +111,16 @@ TEST_CASE("prioridades vencem repetir uma e depois devolvem a faixa de origem") 
   CHECK(fila.repeticao() == nucleo::Repeticao::Uma);
 }
 
-TEST_CASE("prioridade na ultima faixa respeita a borda e repetir todas") {
-  auto fila = album();
-  REQUIRE(fila.ir_para(4));
-  REQUIRE(fila.poe_na_prioridade(1));
-  REQUIRE(fila.proxima());
-  CHECK_FALSE(fila.proxima());
-  CHECK(fila.corrente() == "B");
-  CHECK(fila.tocando_prioridade());
-  fila.repetir(nucleo::Repeticao::Todas);
-  REQUIRE(fila.proxima()); CHECK(fila.corrente() == "A");
-  CHECK_FALSE(fila.tocando_prioridade());
+TEST_CASE("prioridade na ultima faixa retoma o percurso pela primeira") {
+  for (auto modo : {nucleo::Repeticao::Nenhuma, nucleo::Repeticao::Todas}) {
+    auto fila = album();
+    fila.repetir(modo);
+    REQUIRE(fila.ir_para(4));
+    REQUIRE(fila.poe_na_prioridade(1));
+    REQUIRE(fila.proxima()); CHECK(fila.corrente() == "B");
+    REQUIRE(fila.proxima()); CHECK(fila.corrente() == "A");
+    CHECK_FALSE(fila.tocando_prioridade());
+  }
 }
 
 TEST_CASE("anterior volta da prioridade para a origem sem consumir pendentes") {

@@ -45,10 +45,10 @@ TEST_CASE("a geometria do quadro nasce inteira da mesma medida da tela") {
   CHECK(quadro.largura == 167);
   CHECK(quadro.altura == 67);
   CHECK(quadro.sala.painel.x == 84);
-  CHECK(quadro.rectangulo_da_capa.x == 84);
-  CHECK(quadro.rectangulo_da_capa.y == 1);
-  CHECK(quadro.rectangulo_da_capa.largura == 83);
-  CHECK(quadro.rectangulo_da_capa.altura == 22);
+  CHECK(quadro.rectangulo_da_capa.x == 85);
+  CHECK(quadro.rectangulo_da_capa.y == 2);
+  CHECK(quadro.rectangulo_da_capa.largura == 81);
+  CHECK(quadro.rectangulo_da_capa.altura == 21);
   CHECK(quadro.sobreposicao == tui::EstadoDaSobreposicao::Visivel);
 }
 
@@ -114,7 +114,7 @@ TEST_CASE("ocultar restaurar e trocar capa invalidam a geração anterior") {
   CHECK(quadro.geracao == 4);
   p.capa_com_foco = true;
   quadro = tui::geometria_do_quadro(p, &quadro);
-  CHECK(quadro.geracao == 5);
+  CHECK(quadro.geracao == 4); // O foco só muda a cor da moldura.
 }
 
 TEST_CASE("confirmação tardia não apaga a geração mais nova") {
@@ -131,4 +131,18 @@ TEST_CASE("confirmação tardia não apaga a geração mais nova") {
   reconciliador.confirma(nova.geracao);
   CHECK_FALSE(reconciliador.pendente());
   CHECK(reconciliador.confirmada() == nova.geracao);
+}
+
+TEST_CASE("moldura da capa reserva espaço e não desloca imagem ao focar") {
+  auto p = pedido(120, 45);
+  const auto antes = tui::geometria_do_quadro(p);
+  const auto& r = antes.rectangulo_da_capa;
+  CHECK(r.y == antes.sala.capa.y + 1);
+  CHECK(r.x >= antes.sala.capa.x + 1);
+  CHECK(r.x + r.largura < antes.sala.capa.x + antes.sala.capa.largura);
+  CHECK(r.altura + 2 <= antes.sala.capa.altura);
+  p.capa_com_foco = true;
+  const auto depois = tui::geometria_do_quadro(p, &antes);
+  CHECK(depois.rectangulo_da_capa.y == r.y);
+  CHECK(depois.geracao == antes.geracao);
 }

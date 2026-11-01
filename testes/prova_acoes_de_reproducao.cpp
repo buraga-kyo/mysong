@@ -49,8 +49,10 @@ TEST_CASE("acoes da fila conservam navegacao modos volume e recusa nas bordas") 
   CHECK(motor.caminho_tocado == "primeira");
   CHECK(acoes.proxima());
   CHECK(motor.caminho_tocado == "segunda");
-  CHECK_FALSE(acoes.proxima());
-  CHECK(acoes.anterior());
+  REQUIRE(acoes.proxima());
+  CHECK(motor.caminho_tocado == "primeira");
+  REQUIRE(acoes.anterior());
+  CHECK(motor.caminho_tocado == "segunda");
   CHECK(acoes.ir_para(1));
   CHECK_FALSE(acoes.ir_para(99));
   CHECK(acoes.pausar());

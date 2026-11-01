@@ -183,8 +183,8 @@ bool Tocador::tocar_corrente_trancado() {
   return true;
 }
 
-// A fila anda PRIMEIRO, e só depois se manda tocar. Na borda ella não anda,
-// nada se manda, e a faixa em curso segue intacta.
+// A fila anda PRIMEIRO, voltando ao início depois da última faixa,
+// e só depois se manda tocar.
 bool Tocador::proxima() {
   std::lock_guard<std::mutex> chave(tranca_);
   return fila_.proxima() && tocar_corrente_trancado();

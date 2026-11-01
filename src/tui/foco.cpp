@@ -150,8 +150,8 @@ Alvo alvo_do_foco(Focavel qual) noexcept {
   return {};
 }
 
-ftxui::Element orla_do_foco(ftxui::Element dentro) {
-  const tokens::Triade c = tokens::rgb(tokens::glow_core);
+ftxui::Element orla_do_foco(ftxui::Element dentro, bool com_foco) {
+  const tokens::Triade c = tokens::rgb(com_foco ? tokens::glow_core : tokens::text_muted);
   // A tinta veste-se por FÓRA da orla, e o que a arte pinta por dentro vae por
   // cima: o `FgColor` do FTXUI assenta a côr na caixa toda e SÓMENTE depois
   // desce ao filho, donde a capa não sahe d'aqui tingida de violeta.

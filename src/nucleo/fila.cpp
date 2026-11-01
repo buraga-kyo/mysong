@@ -108,19 +108,17 @@ std::string_view Fila::corrente() const noexcept {
 // consumir o fim natural, sem mover esta fila.
 //
 // Embaralhado, anda-se pelo PASSO da permutação, e o indice vem d'ella. Na
-// ponta, «todas» torna ao principio da MESMA permutação: ella não se
+// ponta, torna ao principio da MESMA permutação: ella não se
 // re-sorteia, e a segunda volta corre a ordem da primeira.
 bool Fila::avanca_no_percurso() noexcept {
   if (faixas_.empty()) return false;
   if (embaralhado_ && !ordem_.empty()) {
     if (passo_ + 1 < ordem_.size()) ++passo_;
-    else if (repeticao_ == Repeticao::Todas) passo_ = 0;
-    else return false;
+    else passo_ = 0;
     indice_ = ordem_[passo_];
     return true;
   }
   if (indice_ + 1 < faixas_.size()) { ++indice_; return true; }
-  if (repeticao_ != Repeticao::Todas) return false;
   indice_ = 0;
   return true;
 }
@@ -187,9 +185,7 @@ bool Fila::limpa_prioridades(std::uint64_t revisao_esperada) {
   return true;
 }
 
-// O passo para traz. «todas» envolve nos DOUS sentidos: no MPRIS este modo
-// chama-se Playlist, que é a lista a girar, e girar n'um sentido só faria o `p`
-// na primeira faixa recusar debaixo de um modo que promette giro.
+// O passo para trás fecha o ciclo: da primeira faixa volta à última.
 //
 // «uma» NÃO prende aqui, e é de proposito: a issue nomeou sómente o proxima(),
 // e deixar este livre dá ao operador a sahida do laço sem lhe mexer no modo.
@@ -204,13 +200,11 @@ bool Fila::anterior() noexcept {
   if (faixas_.empty()) return false;
   if (embaralhado_ && !ordem_.empty()) {
     if (passo_ > 0) --passo_;
-    else if (repeticao_ == Repeticao::Todas) passo_ = ordem_.size() - 1;
-    else return false;
+    else passo_ = ordem_.size() - 1;
     indice_ = ordem_[passo_];
     return true;
   }
   if (indice_ > 0) { --indice_; return true; }
-  if (repeticao_ != Repeticao::Todas) return false;
   indice_ = faixas_.size() - 1;
   return true;
 }

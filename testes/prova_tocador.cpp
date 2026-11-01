@@ -146,16 +146,16 @@ TEST_CASE("acabada a faixa, a seguinte entra na mesma batida") {
   CHECK((tocador.retracto().faixa ? *tocador.retracto().faixa : "") == "duas.wav");
 }
 
-TEST_CASE("sem repetição, acabada a ultima o tocador pára") {
+TEST_CASE("sem repetição, acabada a unica faixa o tocador reinicia") {
   MotorDuble duble;
   Tocador tocador(duble);
   tocador.junta("uma.wav");
   REQUIRE(tocador.tocar_corrente());
   duble.acaba_na_proxima_batida();
   tocador.pulsa();
-  const std::vector<std::string> esperado = {"uma.wav"};
-  CHECK(duble.tocados == esperado);  // não tornou a tocar cousa alguma
-  CHECK(tocador.retracto().estado == mysong::nucleo::Estado::Parado);
+  const std::vector<std::string> esperado = {"uma.wav", "uma.wav"};
+  CHECK(duble.tocados == esperado);
+  CHECK(tocador.retracto().estado == mysong::nucleo::Estado::Tocando);
 }
 
 TEST_CASE("com repetir UMA a mesma torna, e com TODAS a lista gira") {
@@ -229,15 +229,15 @@ TEST_CASE("o motor recebe cada faixa da fila, nos dous sentidos") {
   CHECK((tocador.retracto().faixa ? *tocador.retracto().faixa : "") == "uma.wav");
 }
 
-TEST_CASE("na borda da fila NADA se manda ao motor") {
+TEST_CASE("proxima e anterior reiniciam a unica faixa") {
   MotorDuble duble;
   Tocador tocador(duble);
   tocador.junta("uma.wav");
 
   CHECK(tocador.tocar_corrente());
-  CHECK_FALSE(tocador.proxima());
-  CHECK_FALSE(tocador.anterior());
-  CHECK(duble.tocados.size() == 1);
+  CHECK(tocador.proxima());
+  CHECK(tocador.anterior());
+  CHECK(duble.tocados.size() == 3);
   CHECK(tocador.estado() == Estado::Tocando);
 }
 
@@ -466,4 +466,31 @@ TEST_CASE("reproducao identifica repeticoes mas nao muda ao pausar retomar ou re
   motor.recusa_tocar = true;
   CHECK_FALSE(tocador.tocar("b"));
   CHECK(tocador.retracto().reproducao == primeira + 1);
+}
+
+TEST_CASE("ultima faixa volta a primeira pelo botão e pelo fim natural") {
+  for (bool fim_natural : {false, true}) {
+    MotorDuble motor;
+    Tocador tocador(motor);
+    REQUIRE(tocador.tocar_lista({"uma.wav", "duas.wav", "tres.wav"}, 2));
+    if (fim_natural) {
+      motor.acaba_na_proxima_batida();
+      tocador.pulsa();
+    } else {
+      REQUIRE(tocador.proxima());
+    }
+    CHECK(motor.tocados == std::vector<std::string>{"tres.wav", "uma.wav"});
+    CHECK(tocador.retracto().indice == 0);
+    CHECK(tocador.estado() == Estado::Tocando);
+  }
+}
+
+TEST_CASE("anterior na primeira musica toca a ultima") {
+  MotorDuble motor;
+  Tocador tocador(motor);
+  REQUIRE(tocador.tocar_lista({"uma.wav", "duas.wav", "tres.wav"}, 0));
+  REQUIRE(tocador.anterior());
+  CHECK(motor.tocados == std::vector<std::string>{"uma.wav", "tres.wav"});
+  CHECK(tocador.retracto().indice == 2);
+  CHECK(tocador.estado() == Estado::Tocando);
 }

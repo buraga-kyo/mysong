@@ -857,17 +857,14 @@ std::size_t pagina_das_baixas = 0;
     miniaturas.erase(std::remove_if(miniaturas.begin(), miniaturas.end(), [&](const auto& miniatura) {
       return tui::rectangulos_se_cruzam(miniatura.caixa, area_do_menu);
     }), miniaturas.end());
-    // A capa em cellas fica POR BAIXO da nativa, nunca um buraco de espaços.
-    // Preparamos o lote inteiro antes de o publicar: uma miniatura lenta não
-    // pode ser dada por pronta só porque o cano aceitou os bytes da ordem.
+    // As imagens nativas têm fundo limpo, sem uma segunda arte em células.
     const bool oculta_miniaturas = ajuda.aberta || (arrasto.pegou && arrasto.andou);
     if (oculta_miniaturas) miniaturas.clear();
-    bool miniaturas_prontas = true;
-    for (const auto& miniatura : miniaturas) {
-      const auto& faixa_da_miniatura = navegador.vista()[miniatura.indice].chave;
-      galeria.capa(faixa_da_miniatura, tui::LARGURA_DA_MINIATURA, tui::ALTURA_DA_FAIXA);
-      miniaturas_prontas &= galeria.pronta(faixa_da_miniatura, tui::LARGURA_DA_MINIATURA, tui::ALTURA_DA_FAIXA);
-    }
+    const bool miniaturas_prontas = true;
+    std::vector<std::size_t> espacos_das_miniaturas;
+    for (std::size_t i = primeira_linha; i < navegador.vista().size() &&
+         i - primeira_linha < sala.pauta.altura / tui::ALTURA_DA_FAIXA; ++i)
+      espacos_das_miniaturas.push_back(i);
 
     // A letra e a ficha relêem-se sómente quando a faixa muda.
     if (retracto.titulo != letra_de_qual) {
@@ -996,36 +993,25 @@ std::size_t pagina_das_baixas = 0;
     if (projector.rodando())
       junta("video: " + projector.faixa().filename().string());
     chapa.recado = dito;
-    // A capa em cellas é preparada tambem com a lousa de pé. Serve de base
-    // visivel na entrega: o backend pode chegar depois, mas nunca encontra
-    // um rectangulo vazio onde antes estava o loading.
+    // Uma única imagem nativa, sobre o fundo uniforme do painel.
     const bool pela_lousa =
         geometria.sobreposicao == tui::EstadoDaSobreposicao::Visivel &&
         !tui::rectangulos_se_cruzam(geometria.rectangulo_da_capa, area_do_menu);
-    static const nucleo::CapaPintada kSemArte;
-    if (!imagens.suspensas)
-      galeria.capa(retracto.titulo, sala.capa.largura, sala.capa.altura);
-    const auto* capa_preparada = imagens.suspensas ? nullptr
-        : galeria.consulta(retracto.titulo, sala.capa.largura, sala.capa.altura);
-    const auto& arte = capa_preparada == nullptr ? kSemArte : *capa_preparada;
+    const std::size_t largura_da_arte = sala.capa.largura > 2 ? sala.capa.largura - 2 : 0;
+    const std::size_t altura_da_arte = sala.capa.altura > 2 ? sala.capa.altura - 2 : 0;
     // O rectangulo da lousa nasce DENTRO do da sala, e guarda a proporção da
     // imagem: é o mesmo tecto de quarenta e cinco por cento que o chafa recebe.
     const tui::Rectangulo& rectangulo = geometria.rectangulo_da_capa;
     // A ARTE mede-se pelo que se vae pintar, e não pelo tecto: a capa de 16 por
     // 9 sahe mais baixa, e o que ella deixa fica para o espectro.
-    const bool preparando_capa = !imagens.suspensas && capa_preparada == nullptr;
     const auto medida_preparada = nucleo::rectangulo_da_capa(medida_da_capa,
-        sala.capa.largura, sala.capa.altura, nucleo::CELLULA_DA_CASA);
+        largura_da_arte, altura_da_arte, nucleo::CELLULA_DA_CASA);
     const std::size_t alt_arte = pela_lousa ? rectangulo.altura
-        : (imagens.suspensas || preparando_capa)
-            ? (medida_preparada.linhas > 0 ? medida_preparada.linhas : sala.capa.altura)
-            : tui::linhas_da_arte(arte, sala.capa.altura);
-    // A ORLA do foco come duas linhas (issue #107), e a conta do espectro
-    // desconta-as: sem o desconto, o pé do painel sahia aparado em silencio
-    // emquanto a capa tivesse o foco.
+        : (medida_preparada.linhas > 0 ? medida_preparada.linhas : altura_da_arte);
+    // A moldura permanente reserva duas linhas, independentemente do foco.
     const bool capa_com_foco = foco == tui::Focavel::Capa;
     const tui::Rectangulo abaixo =
-        tui::espectro_abaixo_da(sala, alt_arte + (capa_com_foco ? 2 : 0));
+        tui::espectro_abaixo_da(sala, alt_arte + (alt_arte > 0 ? 2 : 0));
     // Os centros em hertz (issue #104), colhidos UMA vez: a escala é do
     // contracto do analisador, e o punho d'elle não abre as bordas que o
     // nucleo assentou.
@@ -1064,7 +1050,7 @@ std::size_t pagina_das_baixas = 0;
     const auto geracao_da_apresentacao = apresentacao_das_imagens.deseja(
         geometria.largura, geometria.altura, std::move(assinatura_das_imagens));
     apresentacao_das_imagens.confirma_preparo(geracao_da_apresentacao,
-        !imagens.suspensas && miniaturas_prontas && (!mostrar_capa_nativa || capa_preparada != nullptr));
+        !imagens.suspensas && miniaturas_prontas);
     caixas.capa = tui::caixa_por_pintar();
     // O RIO (issue #109). A letra não toma mais o logar do espectro: nasce na
     // base d'elle e sobe por cima. Escondido o rio pelo `l`, o quadro d'elle sae
@@ -1152,16 +1138,18 @@ std::size_t pagina_das_baixas = 0;
     // Não ha «loading -> vazio -> imagem». Quando o preparo acaba, a capa
     // calculada entra no proprio quadro. Ella permanece ali se a lousa ainda
     // estiver decodificando ou se o tmux esconder sua janella por um instante.
-    ftxui::Element quadro_da_arte = (imagens.suspensas || preparando_capa)
-        ? tui::elemento_do_carregamento(sala.capa.largura, alt_arte, passo_do_carregamento)
-        : tui::elemento_da_arte(arte, sala.capa.largura, alt_arte);
+    const std::size_t largura_visivel = medida_preparada.collunas > 0
+        ? medida_preparada.collunas : largura_da_arte;
+    ftxui::Element quadro_da_arte = ftxui::text("") |
+        ftxui::size(ftxui::WIDTH, ftxui::EQUAL, static_cast<int>(largura_visivel)) |
+        ftxui::size(ftxui::HEIGHT, ftxui::EQUAL, static_cast<int>(alt_arte));
     // A CAIXA fica por DENTRO da orla do foco (issue #107), e é de proposito:
     // é ella que a lousa lê para saber onde pôr a janella da imagem, e medida
     // por fóra a imagem sahiria por cima do quadro que a assignala.
     ftxui::Element quadro_com_caixa =
         std::move(quadro_da_arte) | ftxui::reflect(caixas.capa);
-    if (capa_com_foco)
-      quadro_com_caixa = tui::orla_do_foco(std::move(quadro_com_caixa));
+    if (alt_arte > 0 && largura_da_arte > 0)
+      quadro_com_caixa = tui::orla_do_foco(std::move(quadro_com_caixa), capa_com_foco);
     // O RIO já se resolveu lá em cima, antes das chapas (issue #110): é d'elle
     // que sae a caixa da chapa da linha corrente, e a chapa vae pela mesma
     // lousa das abas. Aqui só se compõe o que d'elle sahiu.
@@ -1207,7 +1195,7 @@ std::size_t pagina_das_baixas = 0;
            // cinge, o foco não tornava á pauta d'uma lista de listas vazia.
            tui::elemento_da_tabella(navegador, primeira_linha, sala.pauta.altura,
                                     sala.pauta.largura, retracto.titulo,
-                                    &caixas.linhas, &arrasto, true, imagens.suspensas ? nullptr : &galeria, nullptr, &caminhos_das_favoritas, &caixas.raios, imagens.suspensas, passo_do_carregamento) |
+                                    &caixas.linhas, &arrasto, true, nullptr, &espacos_das_miniaturas, &caminhos_das_favoritas, &caixas.raios, imagens.suspensas, passo_do_carregamento) |
                ftxui::size(ftxui::HEIGHT, ftxui::EQUAL,
                            static_cast<int>(sala.pauta.altura)) |
                ftxui::reflect(caixas.pauta)});

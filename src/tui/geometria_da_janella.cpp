@@ -36,13 +36,14 @@ GeometriaDoQuadro geometria_do_quadro(
    * renderizar a versão em texto (pixelada) por baixo da imagem, o que causava 
    * um ruidoso conflito visual. Removemos, pois, tal amarra.
    */
-  if (!pedido.lousa_disponivel || quadro.sala.capa.vazio()) {
+  if (!pedido.lousa_disponivel || quadro.sala.capa.largura <= 2 ||
+      quadro.sala.capa.altura <= 2) {
     quadro.sobreposicao = EstadoDaSobreposicao::Oculta;
     return termina();
   }
   const nucleo::Retangulo medida = nucleo::rectangulo_da_capa(
-      pedido.medida_da_capa, quadro.sala.capa.largura,
-      quadro.sala.capa.altura, nucleo::CELLULA_DA_CASA);
+      pedido.medida_da_capa, quadro.sala.capa.largura - 2,
+      quadro.sala.capa.altura - 2, nucleo::CELLULA_DA_CASA);
   if (medida.collunas == 0 || medida.linhas == 0) {
     quadro.sobreposicao = EstadoDaSobreposicao::Oculta;
     return termina();
@@ -52,7 +53,7 @@ GeometriaDoQuadro geometria_do_quadro(
           (quadro.sala.capa.largura > medida.collunas
                ? (quadro.sala.capa.largura - medida.collunas) / 2
                : 0),
-      quadro.sala.capa.y + (pedido.capa_com_foco ? 1u : 0u), medida.collunas,
+      quadro.sala.capa.y + 1, medida.collunas,
       medida.linhas};
   quadro.sobreposicao = EstadoDaSobreposicao::Visivel;
   return termina();

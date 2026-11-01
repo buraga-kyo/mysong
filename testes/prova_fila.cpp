@@ -44,7 +44,10 @@ mysong::nucleo::Fila com_cinco() {
 // o de partida tambem: elle é uma das faixas por que se passou.
 std::vector<std::size_t> passeio(mysong::nucleo::Fila& fila) {
   std::vector<std::size_t> visitados{fila.indice()};
-  while (fila.proxima()) visitados.push_back(fila.indice());
+  for (std::size_t i = 1; i < fila.tamanho(); ++i) {
+    REQUIRE(fila.proxima());
+    visitados.push_back(fila.indice());
+  }
   return visitados;
 }
 
@@ -111,20 +114,21 @@ TEST_CASE("fila vazia responde, e não erra") {
   CHECK_FALSE(fila.ir_para(0));
 }
 
-TEST_CASE("a fila não envolve do ultimo ao primeiro") {
+TEST_CASE("a fila volta do ultimo ao primeiro mesmo sem repetir") {
   auto fila = com_tres();
   CHECK(fila.ir_para(2));
-  CHECK_FALSE(fila.proxima());
-  CHECK(fila.indice() == 2);
-  CHECK(fila.corrente() == "terceira.wav");
+  REQUIRE(fila.proxima());
+  CHECK(fila.indice() == 0);
+  CHECK(fila.corrente() == "primeira.wav");
 }
 
-TEST_CASE("a fila não recua além do primeiro") {
+TEST_CASE("anterior na primeira faixa volta a ultima") {
   auto fila = com_tres();
-  CHECK_FALSE(fila.anterior());
-  CHECK(fila.indice() == 0);
+  REQUIRE(fila.anterior());
+  CHECK(fila.indice() == 2);
+  CHECK(fila.corrente() == "terceira.wav");
   CHECK_FALSE(fila.ir_para(3));
-  CHECK(fila.indice() == 0);
+  CHECK(fila.indice() == 2);
 }
 
 TEST_CASE("esvaziada, a fila torna ao estado de vazia") {
@@ -209,7 +213,7 @@ TEST_CASE("os dous modos respondem em fila vazia e em fila de uma faixa") {
   uma.junta("so.wav");
   uma.embaralhar(true);
   CHECK(uma.ordem().size() == 1);
-  CHECK_FALSE(uma.proxima());
+  CHECK(uma.proxima());
   uma.repetir(Repeticao::Todas);
   CHECK(uma.proxima());
   CHECK(uma.indice() == 0);
@@ -265,7 +269,10 @@ TEST_CASE("ligar o embaralhar que já está ligado não move nada") {
 
   // E o resto da passagem esgota sem tornar ao que já tocou.
   std::vector<std::size_t> restam;
-  while (fila.proxima()) restam.push_back(fila.indice());
+  for (std::size_t i = 3; i < sorteada.size(); ++i) {
+    REQUIRE(fila.proxima());
+    restam.push_back(fila.indice());
+  }
   REQUIRE(restam.size() == 2);
   CHECK(restam[0] == sorteada[3]);
   CHECK(restam[1] == sorteada[4]);
@@ -275,4 +282,34 @@ TEST_CASE("ligar o embaralhar que já está ligado não move nada") {
   fila.embaralhar(false);
   fila.embaralhar(true);
   CHECK(fila.ordem().front() == fila.indice());
+}
+
+TEST_CASE("avanço manual e natural percorrem ciclos completos sem repetir ativado") {
+  for (bool embaralhar : {false, true}) {
+    auto fila = com_cinco();
+    fila.embaralhar(embaralhar);
+    const auto primeira_volta = passeio(fila);
+    REQUIRE(fila.proxima());
+    CHECK(fila.indice() == primeira_volta.front());
+    for (std::size_t i = 1; i <= fila.tamanho(); ++i) {
+      REQUIRE(fila.avanca_apos_fim());
+      CHECK(fila.indice() == primeira_volta[i % primeira_volta.size()]);
+    }
+  }
+}
+
+TEST_CASE("anterior fecha o ciclo na ordem normal e embaralhada em todos os modos") {
+  for (auto modo : {Repeticao::Nenhuma, Repeticao::Uma, Repeticao::Todas}) {
+    for (bool embaralhar : {false, true}) {
+      auto fila = com_cinco();
+      fila.embaralhar(embaralhar);
+      fila.repetir(modo);
+      const auto primeira = fila.indice();
+      const auto ultima = embaralhar ? fila.ordem().back() : fila.tamanho() - 1;
+      REQUIRE(fila.anterior());
+      CHECK(fila.indice() == ultima);
+      REQUIRE(fila.proxima());
+      CHECK(fila.indice() == primeira);
+    }
+  }
 }

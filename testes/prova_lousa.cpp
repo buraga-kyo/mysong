@@ -218,7 +218,7 @@ TEST_CASE("EPIPE torna a sahida indisponivel e conta perda real") {
 TEST_CASE("a ordem de pôr traz o rectangulo e o caminho n'uma linha de JSON") {
   CHECK(nu::ordem_de_por("capa", "/tmp/a.jpg", 10, 5, 40, 12) ==
         "{\"action\":\"add\",\"identifier\":\"capa\",\"x\":10,\"y\":5,"
-        "\"max_width\":40,\"max_height\":12,\"path\":\"/tmp/a.jpg\"}\n");
+        "\"max_width\":40,\"max_height\":12,\"path\":\"/tmp/a.jpg\",\"scaler\":\"fit_contain\"}\n");
 }
 
 TEST_CASE("a ordem de tirar nomeia sómente a identidade") {
@@ -472,3 +472,12 @@ TEST_CASE("a lista não traz repetido, que sigaction de repetido perde o de ante
 
 //   Da lavra do eminente Doutor BURAGA KYO., buraga-kyo ✒
 // ══════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("capas pequenas usam escala proporcional para ocupar a area reservada") {
+  CHECK(nu::ordem_de_por("capa", "/tmp/pequena.jpg", 4, 2, 20, 10)
+            .find("\"scaler\":\"fit_contain\"") != std::string::npos);
+  CHECK(nu::ordem_de_por("miniatura_lista_0", "/tmp/pequena.jpg", 0, 0, 6, 3)
+            .find("\"scaler\":\"fit_contain\"") != std::string::npos);
+  CHECK(nu::ordem_de_por("letra", "/tmp/verso.png", 0, 0, 20, 3)
+            .find("\"scaler\"") == std::string::npos);
+}

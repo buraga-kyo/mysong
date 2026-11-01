@@ -156,10 +156,14 @@ namespace {
 ftxui::Element vestir(const std::string& texto, std::string_view tinta,
                       std::string_view fundo, std::size_t altura = 1) {
   const tokens::Triade f = tokens::rgb(tinta);
-  const tokens::Triade t = tokens::rgb(fundo);
-  return ftxui::text(texto) | ftxui::color(ftxui::Color::RGB(f.r, f.g, f.b)) |
-         ftxui::bgcolor(ftxui::Color::RGB(t.r, t.g, t.b)) |
-         ftxui::size(ftxui::HEIGHT, ftxui::EQUAL, static_cast<int>(altura));
+  auto elemento = ftxui::text(texto) |
+      ftxui::color(ftxui::Color::RGB(f.r, f.g, f.b));
+  if (fundo != tokens::transparent) {
+    const tokens::Triade t = tokens::rgb(fundo);
+    elemento = elemento | ftxui::bgcolor(ftxui::Color::RGB(t.r, t.g, t.b));
+  }
+  return elemento |
+      ftxui::size(ftxui::HEIGHT, ftxui::EQUAL, static_cast<int>(altura));
 }
 
 // vestir_todas, o texto repetido em TODAS as fileiras, e não sómente na de
@@ -193,11 +197,10 @@ ftxui::Element pintar_fita(const std::vector<Pedaco>& pedacos,
   std::size_t qual = 0;  // o indice do SEGMENTO, que a junção não adianta
   for (const Pedaco& pedaco : pedacos) {
     if (pedaco.juncao) {
-      // O REMATE da fita assenta no `panel`, que é o fundo do meio e o da tela
-      // por baixo d'ella: a côr transparente do arrowline não se pinta, e
-      // pintada á lettra sahiria PRETA entre o botão e a onda.
+      // As pontas herdam o fundo real da tela; uma cor fixa cria cantos
+      // retangulares quando o espaço entre as fitas tem outro fundo.
       partes.push_back(vestir_todas(pedaco.texto, pedaco.tinta,
-                                    pedaco.cauda ? tokens::panel : pedaco.fundo,
+                                    pedaco.fundo,
                                     altura));
       continue;
     }
@@ -537,8 +540,8 @@ namespace {
 
 // elemento_do_meio, a ONDA da faixa (issue #131), ou a barra chata do
 // progresso emquanto onda não ha: quem decide é o `elemento_da_onda`, que
-// recebe os pontos e a posição, e pinta o andado em v600 (glow_core com o
-// foco) e o que falta em line_dim, sobre o fundo `panel` que é o da tela por
+// recebe os pontos e a posição, e pinta o andado em glow_hot
+// e o que falta em line_dim, sobre o fundo `panel` que é o da tela por
 // baixo da fita. A caixa é a do clique que busca: a fracção da collunha em
 // que o dedo pousa é a posição pedida. Fita alta: a onda toma a fileira de
 // cima, e o fundo enche as demais.

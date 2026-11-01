@@ -9,9 +9,8 @@
 // CONTRA-DOMÍNIO .. a faixa corrente, e resposta booleana a cada passo.
 // INVARIANTE ...... o indice aponta SEMPRE para faixa existente, ou então a
 //                   fila está vazia e não ha para onde apontar. Não ha indice
-//                   pendurado: proxima() no ultimo e anterior() no primeiro
-//                   devolvem falso e NÃO movem nada, salvo com o repetir em
-//                   «todas», que é quando a fila envolve de proposito. E com o
+//                   pendurado: proxima() no ultimo volta ao primeiro.
+//                   anterior() no primeiro volta ao último. Com o
 //                   embaralhado ligado, ordem_ é permutação de TODA a fila e
 //                   indice_ é sempre ordem_[passo_].
 // Q.E.D. .......... sendo o indice nosso e a resposta booleana, a prova corre

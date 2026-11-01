@@ -86,9 +86,8 @@ Focavel salto(const CaixasDaTela& caixas, Focavel corrente,
 // pediu.
 Alvo alvo_do_foco(Focavel qual) noexcept;
 
-// orla_do_foco, o quadro de glow_core em volta da capa que tem o foco. Vive
-// aqui, e não na sala: é pintura do FOCO, e a sala não sabe que ha foco.
-ftxui::Element orla_do_foco(ftxui::Element dentro);
+// Moldura permanente da capa: discreta em repouso, glow_core com foco.
+ftxui::Element orla_do_foco(ftxui::Element dentro, bool com_foco = true);
 
 }  // namespace mysong::tui
 

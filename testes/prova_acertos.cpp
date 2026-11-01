@@ -63,7 +63,7 @@ TEST_CASE("clique manual inicia um percurso embaralhado completo até depois da 
   fila.ir_para(ordem.back());fila.reinicia_percurso();
   std::set<std::size_t> tocadas{fila.indice()};
   for (int i=1;i<20;++i) { REQUIRE(fila.proxima());CHECK(tocadas.insert(fila.indice()).second); }
-  CHECK_FALSE(fila.proxima());CHECK(tocadas.size()==20);
+  REQUIRE(fila.proxima());CHECK(fila.indice()==ordem.back());CHECK(tocadas.size()==20);
 }
 TEST_CASE("LRC aplica offset global mesmo após os versos e ignora texto parecido no verso") {
   auto linhas=nu::analysa_lrc("[00:02.00] primeiro\n[00:05.00] segundo\n[offset:-1500]\n");

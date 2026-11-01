@@ -233,8 +233,8 @@ TEST_CASE("a aba corrente sahe em bloco solido, e as outras no repouso") {
   // o chão, e as peças pousam n'elle. E o remate da esquerda assenta no mesmo
   // panel, e não em preto.
   CHECK(tela.PixelAt(88, 0).background_color == cor(tk::panel));
-  CHECK(tela.PixelAt(72, 0).background_color == cor(tk::panel));
-  CHECK(tela.PixelAt(124, 0).background_color == cor(tk::panel));
+  CHECK(tela.PixelAt(72, 0).background_color == ftxui::Color::Default);
+  CHECK(tela.PixelAt(124, 0).background_color == ftxui::Color::Default);
 }
 
 
@@ -339,7 +339,7 @@ TEST_CASE("a chapa diz a vista sómente onde ella se cycla") {
 
 // O MEIO da fita é o trilho de sempre (issue #134): o andado em v600, o que
 // falta em line_dim, e a fronteira aferida dos DOUS lados.
-TEST_CASE("o meio anda em v600, e o que falta fica em line_dim") {
+TEST_CASE("o meio anda no rosa do espectro, e o que falta fica em line_dim") {
   tui::Retracto meio = tocando();
   meio.posicao = 50.0;
   meio.duracao = 100.0;
@@ -349,8 +349,8 @@ TEST_CASE("o meio anda em v600, e o que falta fica em line_dim") {
   const int andadas = static_cast<int>(tui::enchimento(50.0, 100.0, 51));
   CHECK(andadas >= 25);
   CHECK(andadas <= 26);
-  CHECK(tela.PixelAt(73, 0).foreground_color == cor(tk::v600));
-  CHECK(tela.PixelAt(73 + andadas - 1, 0).foreground_color == cor(tk::v600));
+  CHECK(tela.PixelAt(73, 0).foreground_color == cor(tk::glow_hot));
+  CHECK(tela.PixelAt(73 + andadas - 1, 0).foreground_color == cor(tk::glow_hot));
   CHECK(tela.PixelAt(73 + andadas, 0).foreground_color == cor(tk::line_dim));
   CHECK(tela.PixelAt(123, 0).foreground_color == cor(tk::line_dim));
   // No principio da faixa cella alguma anda, e no fim andam todas.
@@ -364,13 +364,13 @@ TEST_CASE("o meio anda em v600, e o que falta fica em line_dim") {
   fim.posicao = fim.duracao;
   CHECK(papel(tui::elemento_do_cabecalho(fim, tui::Aba::MySong, {}, 185), 185)
             .PixelAt(123, 0)
-            .foreground_color == cor(tk::v600));
+            .foreground_color == cor(tk::glow_hot));
   // Com o FOCO no meio, o andado accende em glow_core, e o que falta fica.
   const ftxui::Screen aceso =
       papel(tui::elemento_do_cabecalho(meio, tui::Aba::MySong, {}, 185, nullptr,
                                        tui::Focavel::Trilho),
             185);
-  CHECK(aceso.PixelAt(73, 0).foreground_color == cor(tk::glow_core));
+  CHECK(aceso.PixelAt(73, 0).foreground_color == cor(tk::glow_hot));
   CHECK(aceso.PixelAt(123, 0).foreground_color == cor(tk::line_dim));
 }
 
@@ -432,3 +432,18 @@ TEST_CASE("o segmento do volume diz MUDO, e nas mesmas oito collunhas") {
 
 //   Da lavra do eminente Doutor BURAGA KYO., buraga-kyo ✒
 // ══════════════════════════════════════════════════════════════════════════
+
+TEST_CASE("pontas externas das fitas herdam o fundo sem cantos retangulares") {
+  for (const int altura : {1, 2}) {
+    auto cabecalho = tui::elemento_do_cabecalho(
+        tocando(), tui::Aba::Playlists, {}, 185, nullptr,
+        tui::Focavel::Pauta, altura, false, false, false);
+    auto tela = papel(cabecalho | ftxui::bgcolor(cor(tk::base)), 185, altura);
+    for (int y = 0; y < altura; ++y) {
+      CHECK(tela.PixelAt(72, y).background_color == cor(tk::base));
+      CHECK(tela.PixelAt(124, y).background_color == cor(tk::base));
+      CHECK(pedaco(tela, 72, 1, y) == "\ue0b0");
+      CHECK(pedaco(tela, 124, 1, y) == "\ue0b2");
+    }
+  }
+}

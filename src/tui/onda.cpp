@@ -104,7 +104,7 @@ inline constexpr std::string_view kBarraChata = "\u2501";
 
 ftxui::Element elemento_da_onda(const std::vector<float>& pontos,
                                 double posicao, double duracao,
-                                std::size_t largura, bool com_foco,
+                                std::size_t largura, bool /*com_foco*/,
                                 ftxui::Box* caixa, bool fundo_transparente) {
   if (caixa != nullptr) *caixa = caixa_por_pintar();
   // `emptyElement`, e NÃO `text("")`: o `text` do FTXUI pede sempre UMA linha,
@@ -116,10 +116,9 @@ ftxui::Element elemento_da_onda(const std::vector<float>& pontos,
   std::vector<ftxui::Element> cellas;
   cellas.reserve(largura);
   for (std::size_t c = 0; c < largura; ++c) {
-    // O foco accende o ANDADO, e não a linha inteira: accendendo tudo, a onda
-    // deixaria de dizer por onde a faixa vae, que é o officio primeiro d'ella.
+    // O trecho percorrido usa o mesmo rosa dos picos do espectro.
     const tokens::Triade tinta = tokens::rgb(
-        c < andadas ? (com_foco ? tokens::glow_core : tokens::v600)
+        c < andadas ? tokens::glow_hot
                     : tokens::line_dim);
     // Nunca menos de UM oitavo: sem esse piso o trecho calado sahiria em
     // cella vazia, e a onda pareceria cortada em vez de rasa.

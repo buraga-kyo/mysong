@@ -433,7 +433,9 @@ std::string ordem_de_por(std::string_view identidade,
          ",\"y\":" + std::to_string(linha) +
          ",\"max_width\":" + std::to_string(largura) +
          ",\"max_height\":" + std::to_string(altura) + ",\"path\":\"" +
-         escapado_em_json(imagem.string()) + "\"}\n";
+         escapado_em_json(imagem.string()) + "\"" +
+         ((identidade == "capa" || identidade.find("miniatura_lista_") == 0)
+              ? ",\"scaler\":\"fit_contain\"" : "") + "}\n";
 }
 
 std::string ordem_de_tirar(std::string_view identidade) {
