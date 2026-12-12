@@ -6,7 +6,7 @@
 ### TOCADOR DE MÚSICA PARA O TERMINAL
 
 <p align="center">
-  <img src="./mysong-letra-musica.png" alt="MySong no terminal">
+  <img src="./mysong.png" alt="MySong no terminal">
 </p>
 
 Escrito em C++17 para Linux, com capas, letras e espectro musical.
